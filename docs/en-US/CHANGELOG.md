@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [2.1.0] - 2026-12-29
 
 ### Added
 
@@ -28,8 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   stores the raw snapshot with no expiry and no cap.
 - The same persist options apply to `localStorage`, IndexedDB, and any custom
   `StorageLike`. IndexedDB is not a separate persist mode.
-- Field expiry and `maxSize` change the saved snapshot. The live in-memory
-  state stays until the next `defineStore`.
+- Field expiry and `maxSize` change the saved snapshot. The live in-memory state
+  stays until the next `defineStore`.
 - Appending with `array.push` does not notify or persist. Assign a new array.
 
 ## [2.0.0] - 2026-12-29

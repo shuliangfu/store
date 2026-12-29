@@ -5,7 +5,7 @@ English | [中文 (Chinese)](../zh-CN/TEST_REPORT.md)
 ## 📊 Test Overview
 
 - **Package**: `@dreamer/store`
-- **Version**: **2.0.0** (aligned with `deno.json`/`package.json`)
+- **Version**: **2.1.0** (aligned with `deno.json`/`package.json`)
 - **Test framework**: @dreamer/test@^1.2.6
 - **Report date**: **2026-12-29**
 - **Test environment**: Deno 2.9+ / Bun 1.3+ / Node.js 22+
@@ -173,17 +173,17 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 
 ### API Coverage
 
-| API / Behaviour                       | Coverage                                                              |
-| ------------------------------------- | --------------------------------------------------------------------- |
-| defineStore(key, { state })           | ✅ Tuple and object return                                            |
-| defineStore with getters              | ✅ Tuple [get, set, getters] and object                               |
-| defineStore with actions              | ✅ Tuple [get, set, actions] and object; setState and direct this.xxx |
-| defineStore with getters + actions    | ✅ Tuple and object                                                   |
-| Same key singleton                    | ✅ Same instance returned                                             |
-| subscribe / getState (reactivity)     | ✅ Notify on setState; getState() snapshot                            |
-| persist (key, storage, ttl, fields)   | ✅ Any StorageLike; ttl and fields optional; IndexedDB included      |
-| set(value) and set(fn)                | ✅ Both forms tested                                                  |
-| defineStore return inference          | ✅ Object and tuple forms; useStoreSignal keeps the type              |
+| API / Behaviour                     | Coverage                                                              |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| defineStore(key, { state })         | ✅ Tuple and object return                                            |
+| defineStore with getters            | ✅ Tuple [get, set, getters] and object                               |
+| defineStore with actions            | ✅ Tuple [get, set, actions] and object; setState and direct this.xxx |
+| defineStore with getters + actions  | ✅ Tuple and object                                                   |
+| Same key singleton                  | ✅ Same instance returned                                             |
+| subscribe / getState (reactivity)   | ✅ Notify on setState; getState() snapshot                            |
+| persist (key, storage, ttl, fields) | ✅ Any StorageLike; ttl and fields optional; IndexedDB included       |
+| set(value) and set(fn)              | ✅ Both forms tested                                                  |
+| defineStore return inference        | ✅ Object and tuple forms; useStoreSignal keeps the type              |
 
 ### Adapter Coverage
 
@@ -207,7 +207,7 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 
 ## Conclusion
 
-@dreamer/store 2.0.0 passed 66 cases on Deno, Bun, and Node (Deno reports 72
+@dreamer/store 2.1.0 passed 66 cases on Deno, Bun, and Node (Deno reports 72
 including cleanup). defineStore (tuple and object), persist (`ttl`, `fields`,
 IndexedDB), the registry, and the View, React, and Preact adapters are covered.
 `src/` line coverage is 93.5%. The implementation is suitable for production

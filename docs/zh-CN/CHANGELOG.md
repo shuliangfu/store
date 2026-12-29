@@ -7,7 +7,7 @@
 
 ---
 
-## [未发布]
+## [2.1.0] - 2026-12-29
 
 ### 新增
 
@@ -15,8 +15,9 @@
   `StorageLike`。默认数据库 `dreamer-store`，对象仓库 `state`，版本 `1`。
 - **`persist.ttl`**：可选，整份快照的秒数。每次写入重新计时。不写、写 `0` 或
   负数时，整份快照不过期。
-- **`persist.fields`**：可选，按字段设置 `ttl` 和 `maxSize`。`maxSize` 只留该数组
-  末尾最新的若干条。字段名不是 `state` 自己的属性时，`defineStore` 抛错。
+- **`persist.fields`**：可选，按字段设置 `ttl` 和 `maxSize`。`maxSize`
+  只留该数组 末尾最新的若干条。字段名不是 `state` 自己的属性时，`defineStore`
+  抛错。
 - **异步存储**：`getItem`、`setItem`、`removeItem` 可以返回 Promise。已经
   `setState` 之后，迟到的读取结果会被丢掉。
 

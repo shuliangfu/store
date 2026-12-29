@@ -78,12 +78,12 @@ npx jsr add @dreamer/store
   - 可选 `persist.key`（默认 store key）和 `persist.storage`。storage 可以是
     `localStorage`、`createIndexedDBStorage()`，或任意 `StorageLike`。
     `serialize` / `deserialize` 也可选
-  - `persist.ttl` 和 `persist.fields` 都是可选的。两个都不写时，整份快照照旧保存，
-    不过期，也不截断
+  - `persist.ttl` 和 `persist.fields`
+    都是可选的。两个都不写时，整份快照照旧保存， 不过期，也不截断
   - `persist.ttl` 是整份快照的秒数，每次写入重新计时。不写、写 `0` 或负数时，
     整份快照不过期
-  - `persist.fields` 只给 `state` 上已有的字段设置 `ttl`、`maxSize`，或两个都设。
-    名字不在 `state` 上时，`defineStore` 抛错
+  - `persist.fields` 只给 `state` 上已有的字段设置
+    `ttl`、`maxSize`，或两个都设。 名字不在 `state` 上时，`defineStore` 抛错
   - `maxSize` 只留该数组末尾最新的若干条。用赋值追加。`push` 不会保存
   - 到期只删已存数据。当前页面上的值留到下次 `defineStore`
   - 初始化时恢复；每次 set 时保存
@@ -200,8 +200,9 @@ defineStore("chat", {
 });
 ```
 
-`ttl` 和 `fields` 可以同时写。`ttl` 仍然让整份快照过期，`fields` 仍然只限制点名的字段。
-`localStorage`、IndexedDB 和自定义 storage 用的是同一套配置。
+`ttl` 和 `fields` 可以同时写。`ttl` 仍然让整份快照过期，`fields`
+仍然只限制点名的字段。 `localStorage`、IndexedDB 和自定义 storage
+用的是同一套配置。
 
 ### Actions：直接赋值与调用其它 action
 
@@ -338,14 +339,14 @@ function Counter() {
 
 ### defineStore(key, config)
 
-| 参数              | 类型                                                                | 说明                                                                                                          |
-| ----------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `key`             | `string`                                                            | 唯一 key；同一 key 返回同一 store 实例。未传 `persist.key` 时用作默认持久化 key。                             |
-| `config.state`    | `T`（对象）                                                         | 初始 state（必填）。浅拷贝。                                                                                  |
-| `config.getters`  | `Record<string, (this: T) => unknown>`                              | 可选。每个 getter 通过 `this` 读当前 state。                                                                  |
-| `config.actions`  | `Record<string, (this: Ctx, ...args) => any>`                       | 可选。action 内 `this` 含 state、`setState` 及其它 actions；可写 `this.xxx = value` 或 `this.setState(...)`。 |
-| `config.persist`  | `CreateStorePersistOptions<T>`                                      | 可选。初始化时恢复；set 时保存。`ttl` 和 `fields` 都可不写。                                                  |
-| `config.asObject` | `boolean`                                                           | 默认 `true`。`true` → 单对象；`false` → 元组 `[get, set, getters?, actions?]`。                               |
+| 参数              | 类型                                          | 说明                                                                                                          |
+| ----------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `key`             | `string`                                      | 唯一 key；同一 key 返回同一 store 实例。未传 `persist.key` 时用作默认持久化 key。                             |
+| `config.state`    | `T`（对象）                                   | 初始 state（必填）。浅拷贝。                                                                                  |
+| `config.getters`  | `Record<string, (this: T) => unknown>`        | 可选。每个 getter 通过 `this` 读当前 state。                                                                  |
+| `config.actions`  | `Record<string, (this: Ctx, ...args) => any>` | 可选。action 内 `this` 含 state、`setState` 及其它 actions；可写 `this.xxx = value` 或 `this.setState(...)`。 |
+| `config.persist`  | `CreateStorePersistOptions<T>`                | 可选。初始化时恢复；set 时保存。`ttl` 和 `fields` 都可不写。                                                  |
+| `config.asObject` | `boolean`                                     | 默认 `true`。`true` → 单对象；`false` → 元组 `[get, set, getters?, actions?]`。                               |
 
 **返回**：`asObject: true` 时为单对象；`asObject: false` 时为元组
 `[get, set, getters?, actions?]`。
@@ -355,14 +356,14 @@ function Counter() {
 下面每一项都是可选的。`defineStore` 先处理 `ttl` 和 `fields`，再把字符串交给
 storage，所以每种 `StorageLike` 的行为一样。
 
-| 选项          | 类型                                              | 说明                                                                          |
-| ------------- | ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `key`         | `string`                                          | 存储键。默认是 `defineStore` 的 key。                                        |
-| `storage`     | `StorageLike \| null`                             | 存在 `localStorage` 时默认用它。                                              |
-| `ttl`         | `number`                                          | 整份快照，单位秒。不写、`0` 或负数：整份快照不过期。                          |
-| `fields`      | `{ [field]?: { ttl?: number; maxSize?: number } }` | 按字段设置 `ttl` 和 `maxSize`。字段名必须是 `state` 自己的属性。             |
-| `serialize`   | `(state: T) => string`                            | 默认 `JSON.stringify`。                                                       |
-| `deserialize` | `(raw: string) => T`                              | 默认 `JSON.parse`。                                                           |
+| 选项          | 类型                                               | 说明                                                             |
+| ------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| `key`         | `string`                                           | 存储键。默认是 `defineStore` 的 key。                            |
+| `storage`     | `StorageLike \| null`                              | 存在 `localStorage` 时默认用它。                                 |
+| `ttl`         | `number`                                           | 整份快照，单位秒。不写、`0` 或负数：整份快照不过期。             |
+| `fields`      | `{ [field]?: { ttl?: number; maxSize?: number } }` | 按字段设置 `ttl` 和 `maxSize`。字段名必须是 `state` 自己的属性。 |
+| `serialize`   | `(state: T) => string`                             | 默认 `JSON.stringify`。                                          |
+| `deserialize` | `(raw: string) => T`                               | 默认 `JSON.parse`。                                              |
 
 `createIndexedDBStorage({ dbName?, storeName?, version? })` 返回 `StorageLike`。
 默认数据库 `dreamer-store`，对象仓库 `state`，版本 `1`。
@@ -401,7 +402,7 @@ storage，所以每种 `StorageLike` 的行为一样。
 
 ## 📋 变更日志
 
-### 未发布
+### [2.1.0] - 2026-12-29
 
 - **新增**：`createIndexedDBStorage`。可选的 `persist.ttl` 管整份快照。可选的
   `persist.fields` 按字段设置 `ttl` 和 `maxSize`。`fields` 的名字不在 `state`
