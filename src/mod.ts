@@ -5,6 +5,11 @@
  *
  * API：
  * - defineStore(key, config) — state / getters / actions / persist，返回 [get, set, getters?, actions?] 或单对象
+ * - createIndexedDBStorage(options?) — IndexedDB 适配器，传给 persist.storage
+ * persist.storage 的 getItem / setItem 可以同步返回，也可以返回 Promise。
+ * persist.ttl 单位是秒；到期后删掉已存快照，下次启动不再恢复。
+ * persist.fields 按字段设置 ttl 和 maxSize。数组只留末尾最新的若干条，到期只丢掉该字段。
+ * 字段名必须是 state 自己的属性，否则 defineStore 抛错。
  * （store 无引用后由 WeakRef/FinalizationRegistry 自动从注册表清理，无单独导出 API）
  */
 
@@ -71,11 +76,26 @@ function setGlobalStore(key: string, store: unknown): void {
   }
 }
 
-/** defineStore 用持久化存储接口 */
+/** defineStore 用持久化存储。方法可以同步返回，也可以返回 Promise（IndexedDB）。 */
 export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
+  getItem(key: string): string | null | Promise<string | null>;
+  setItem(key: string, value: string): void | Promise<void>;
+  removeItem?(key: string): void | Promise<void>;
+}
+
+/** 单个字段的持久化限制。ttl 和 maxSize 可以只写一个。 */
+export interface PersistFieldOptions {
+  /**
+   * 这个字段的失效时间（秒）。每次写入重新计时。
+   * 到期后只丢掉这个字段的已存值，其它字段还在。
+   * 当前页面上的值留着，下次启动这个字段回到初始值。
+   */
+  ttl?: number;
+  /**
+   * 这个字段是数组时，最多保留末尾多少条。小于 1 则不截断。
+   * 新的一条用赋值追加到数组末尾。
+   */
+  maxSize?: number;
 }
 
 /** defineStore 用持久化配置 */
@@ -84,9 +104,25 @@ export interface CreateStorePersistOptions<T extends Record<string, unknown>> {
   key?: string;
   /** 存储实现；不传时使用 globalThis.localStorage（若存在） */
   storage?: StorageLike | null;
+  /**
+   * 整份快照的失效时间（秒）。每次写入重新计时。到期后删除全部已存数据。
+   * 不传或小于等于 0 时不给整份快照设过期。当前页面上的 state 不会被清掉。
+   */
+  ttl?: number;
+  /**
+   * 按字段设置 ttl 和 maxSize。没点名的字段整份保存。
+   * 字段名必须是 state 自己的属性。写了 state 上没有的名字，defineStore 抛错。
+   *
+   * @example
+   * persist: { fields: { messages: { maxSize: 10000, ttl: 604800 } } }
+   */
+  fields?: { [K in keyof T]?: PersistFieldOptions };
   serialize?: (state: T) => string;
   deserialize?: (raw: string) => T;
 }
+
+export { createIndexedDBStorage } from "./indexeddb.ts";
+export type { IndexedDBStorageOptions } from "./indexeddb.ts";
 
 /** getters：通过 this 读 state，返回派生值 */
 export type StoreGetters<T extends Record<string, unknown>> = Record<
@@ -282,6 +318,143 @@ function getDefaultStorage(): StorageLike | null {
   return null;
 }
 
+const PERSIST_MARK = "dreamer.store.persist";
+/** setTimeout 能接受的最大延迟。更长的 ttl 会分段再预约。 */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof value === "object" && value !== null &&
+    typeof (value as Promise<T>).then === "function";
+}
+
+/** 写存储的 Promise 失败时吞掉，避免变成未处理拒绝。同步抛错由调用方 catch。 */
+function settle(result: void | Promise<void>): void {
+  if (isThenable(result)) result.catch(() => {});
+}
+
+/**
+ * 安排一次性定时器，不阻止进程退出。
+ * 浏览器里定时器照常运行；Deno / Node 测试不会被它挂住。
+ */
+function scheduleTimer(fn: () => void, delayMs: number): () => void {
+  const handle = setTimeout(fn, delayMs);
+  const timeout = handle as unknown as { unref?: () => void };
+  if (typeof timeout.unref === "function") {
+    timeout.unref();
+  } else if (typeof handle === "number") {
+    const deno = (globalThis as {
+      Deno?: { unrefTimer?: (id: number) => void };
+    }).Deno;
+    deno?.unrefTimer?.(handle);
+  }
+  return () => clearTimeout(handle);
+}
+
+/**
+ * fields 的键必须是 state 自己的属性。类型推断挡不住多余的键，所以在这里抛错。
+ */
+function assertPersistFields(
+  state: object,
+  fields: object | null | undefined,
+): void {
+  if (fields == null) return;
+  for (const key of Object.keys(fields)) {
+    if (!Object.prototype.hasOwnProperty.call(state, key)) {
+      throw new Error(`persist.fields 的 "${key}" 在 state 里不存在`);
+    }
+  }
+}
+
+/**
+ * 按字段 maxSize 截断顶层数组，只留末尾。没超长就返回原对象。
+ */
+function capFields<T extends Record<string, unknown>>(
+  state: T,
+  fields: { [K in keyof T]?: PersistFieldOptions } | undefined,
+): T {
+  if (!fields) return state;
+  let copy: T | undefined;
+  for (const key of Object.keys(fields)) {
+    const limit = fields[key as keyof T]?.maxSize;
+    if (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1) {
+      continue;
+    }
+    const size = Math.floor(limit);
+    const value = state[key as keyof T];
+    if (!Array.isArray(value) || value.length <= size) continue;
+    if (!copy) copy = { ...state };
+    copy[key as keyof T] = value.slice(value.length - size) as T[keyof T];
+  }
+  return copy ?? state;
+}
+
+/** 这次写入后，每个带 ttl 的字段的到期时间。 */
+function fieldExpiries<T extends Record<string, unknown>>(
+  fields: { [K in keyof T]?: PersistFieldOptions } | undefined,
+  now: number,
+): Record<string, number> | undefined {
+  if (!fields) return undefined;
+  const exp: Record<string, number> = {};
+  for (const key of Object.keys(fields)) {
+    const ttl = fields[key as keyof T]?.ttl;
+    if (typeof ttl === "number" && Number.isFinite(ttl) && ttl > 0) {
+      exp[key] = now + ttl * 1000;
+    }
+  }
+  return Object.keys(exp).length > 0 ? exp : undefined;
+}
+
+function readFieldExp(value: unknown): Record<string, number> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const exp: Record<string, number> = {};
+  for (const [key, time] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof time === "number" && Number.isFinite(time)) exp[key] = time;
+  }
+  return Object.keys(exp).length > 0 ? exp : undefined;
+}
+
+function encodePersisted(
+  serialized: string,
+  exp: number | undefined,
+  fieldExp: Record<string, number> | undefined,
+): string {
+  const hasField = fieldExp != null && Object.keys(fieldExp).length > 0;
+  if (exp == null && !hasField) return serialized;
+  return JSON.stringify({
+    [PERSIST_MARK]: 1,
+    ...(exp != null ? { exp } : {}),
+    ...(hasField ? { fieldExp } : {}),
+    d: serialized,
+  });
+}
+
+function decodePersisted(raw: string): {
+  expired: boolean;
+  data: string | null;
+  exp?: number;
+  fieldExp?: Record<string, number>;
+} {
+  if (!raw.includes(PERSIST_MARK)) {
+    return { expired: false, data: raw };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      parsed && parsed[PERSIST_MARK] === 1 && typeof parsed.d === "string"
+    ) {
+      const exp = typeof parsed.exp === "number" ? parsed.exp : undefined;
+      const fieldExp = readFieldExp(parsed.fieldExp);
+      if (exp != null && exp <= Date.now()) {
+        return { expired: true, data: null, exp, fieldExp };
+      }
+      return { expired: false, data: parsed.d, exp, fieldExp };
+    }
+  } catch {
+    // 不是信封，按原始内容交给 deserialize
+  }
+  return { expired: false, data: raw };
+}
+
 /**
  * 定义 Store（与 view store 相同的调用方式）
  *
@@ -371,29 +544,192 @@ function defineStoreCore<
     asObject = true,
   } = config;
 
-  let state: T = { ...initial } as T;
+  assertPersistFields(initial, persistConfig?.fields);
+  let state: T = capFields({ ...initial } as T, persistConfig?.fields);
+  // 每次 setState 加一。异步恢复若赶在写入之后到达，就不能盖掉新 state。
+  let epoch = 0;
+  const listeners = new Set<() => void>();
+  const subscribe: StoreSubscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
 
-  // 持久化：恢复
   const persistKey = persistConfig?.key ?? key;
+  const persistTtl = persistConfig?.ttl;
+  let cancelExpire: (() => void) | undefined;
+  /** 整份快照的绝对到期时间。字段 ttl 到期时不能把它重新计时。 */
+  let wholeExp: number | undefined;
+  let fieldExpMap: Record<string, number> | undefined;
+
+  const persistStorage = (): StorageLike | null => {
+    if (!persistConfig) return null;
+    return persistConfig.storage ?? getDefaultStorage();
+  };
+
+  const forgetPersisted = (storage: StorageLike): void => {
+    if (!storage.removeItem) return;
+    try {
+      settle(storage.removeItem(persistKey));
+    } catch {
+      // 忽略
+    }
+  };
+
+  const clearExpire = (): void => {
+    cancelExpire?.();
+    cancelExpire = undefined;
+  };
+
+  const writePersisted = (snapshot: T): void => {
+    const storage = persistStorage();
+    const serialize = persistConfig?.serialize ?? defaultSerialize;
+    if (!storage || !persistConfig) return;
+    try {
+      const encoded = encodePersisted(
+        serialize(snapshot),
+        wholeExp,
+        fieldExpMap,
+      );
+      settle(storage.setItem(persistKey, encoded));
+    } catch {
+      // 忽略
+    }
+  };
+
+  // 到期只改存储。当前页面上的 state 留着，下次启动才回到初始值。
+  // 整份 ttl 到了删掉全部；字段 ttl 到了只把该字段的已存值换成初始值。
+  const expireDue = (): void => {
+    const now = Date.now();
+    const storage = persistStorage();
+    if (!storage) return;
+    if (wholeExp != null && wholeExp <= now) {
+      wholeExp = undefined;
+      fieldExpMap = undefined;
+      forgetPersisted(storage);
+      clearExpire();
+      return;
+    }
+    if (!fieldExpMap) return;
+    const snapshot = { ...state };
+    let dropped = false;
+    for (const field of Object.keys(fieldExpMap)) {
+      if (fieldExpMap[field] <= now) {
+        snapshot[field as keyof T] = initial[field as keyof T];
+        delete fieldExpMap[field];
+        dropped = true;
+      }
+    }
+    if (Object.keys(fieldExpMap).length === 0) fieldExpMap = undefined;
+    if (dropped) writePersisted(snapshot);
+    armExpire();
+  };
+
+  const armExpire = (): void => {
+    clearExpire();
+    const times: number[] = [];
+    if (wholeExp != null) times.push(wholeExp);
+    if (fieldExpMap) {
+      for (const exp of Object.values(fieldExpMap)) times.push(exp);
+    }
+    if (times.length === 0) return;
+    const soonest = Math.min(...times);
+    if (!persistStorage()) return;
+    const wait = (): void => {
+      const delay = soonest - Date.now();
+      if (delay <= 0) {
+        expireDue();
+        return;
+      }
+      cancelExpire = scheduleTimer(() => {
+        cancelExpire = undefined;
+        if (Date.now() >= soonest) expireDue();
+        else wait();
+      }, Math.min(delay, MAX_TIMEOUT_MS));
+    };
+    wait();
+  };
+
+  const stampFresh = (): void => {
+    const now = Date.now();
+    wholeExp = persistTtl != null && Number.isFinite(persistTtl) &&
+        persistTtl > 0
+      ? now + persistTtl * 1000
+      : undefined;
+    fieldExpMap = fieldExpiries(persistConfig?.fields, now);
+  };
+
+  const applyPersisted = (
+    raw: string,
+    epochAtRead: number,
+    deserialize: (raw: string) => T,
+  ): boolean => {
+    if (epoch !== epochAtRead) return false;
+    const decoded = decodePersisted(raw);
+    if (decoded.expired) {
+      const storage = persistStorage();
+      if (storage) forgetPersisted(storage);
+      clearExpire();
+      return false;
+    }
+    if (decoded.data == null) return false;
+    try {
+      const loaded = deserialize(decoded.data) as T;
+      if (loaded && typeof loaded === "object") {
+        const merged = { ...initial } as T;
+        for (const k of Object.keys(loaded) as (keyof T)[]) {
+          if (
+            (loaded as Record<string, unknown>)[k as string] !== undefined
+          ) {
+            merged[k] = loaded[k];
+          }
+        }
+        if (epoch !== epochAtRead) return false;
+        const nextFieldExp = decoded.fieldExp
+          ? { ...decoded.fieldExp }
+          : undefined;
+        let changed = false;
+        const now = Date.now();
+        if (nextFieldExp) {
+          for (const field of Object.keys(nextFieldExp)) {
+            if (nextFieldExp[field] <= now) {
+              merged[field as keyof T] = initial[field as keyof T];
+              delete nextFieldExp[field];
+              changed = true;
+            }
+          }
+        }
+        const capped = capFields(merged, persistConfig?.fields);
+        if (capped !== merged) changed = true;
+        state = capped;
+        wholeExp = decoded.exp;
+        fieldExpMap = nextFieldExp && Object.keys(nextFieldExp).length > 0
+          ? nextFieldExp
+          : undefined;
+        if (changed) writePersisted(capped);
+        armExpire();
+        return true;
+      }
+    } catch {
+      // 忽略
+    }
+    return false;
+  };
+
   if (persistConfig) {
-    const storage = persistConfig.storage ?? getDefaultStorage();
+    const storage = persistStorage();
     const deserialize = persistConfig.deserialize ?? defaultDeserialize;
     if (storage) {
       try {
         const raw = storage.getItem(persistKey);
-        if (raw != null && raw !== "") {
-          const loaded = deserialize(raw) as T;
-          if (loaded && typeof loaded === "object") {
-            const merged = { ...initial } as T;
-            for (const k of Object.keys(loaded) as (keyof T)[]) {
-              if (
-                (loaded as Record<string, unknown>)[k as string] !== undefined
-              ) {
-                merged[k] = loaded[k];
-              }
-            }
-            state = merged;
-          }
+        if (isThenable(raw)) {
+          const epochAtRead = epoch;
+          raw.then((value) => {
+            if (value == null || value === "") return;
+            const changed = applyPersisted(value, epochAtRead, deserialize);
+            if (changed) listeners.forEach((fn) => fn());
+          }).catch(() => {});
+        } else if (raw != null && raw !== "") {
+          applyPersisted(raw, epoch, deserialize);
         }
       } catch {
         // 忽略
@@ -402,27 +738,17 @@ function defineStoreCore<
   }
 
   const getter = (): T => state;
-  const listeners = new Set<() => void>();
-  const subscribe: StoreSubscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  };
   const setter = (value: T | ((prev: T) => T)): void => {
     const prev = state;
     const next = typeof value === "function"
       ? (value as (prev: T) => T)(prev)
       : value;
-    state = { ...next } as T;
+    epoch += 1;
+    state = capFields({ ...next } as T, persistConfig?.fields);
     if (persistConfig) {
-      const storage = persistConfig.storage ?? getDefaultStorage();
-      const serialize = persistConfig.serialize ?? defaultSerialize;
-      if (storage) {
-        try {
-          storage.setItem(persistKey, serialize(state));
-        } catch {
-          // 忽略
-        }
-      }
+      stampFresh();
+      writePersisted(state);
+      armExpire();
     }
     listeners.forEach((fn) => fn());
   };

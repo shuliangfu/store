@@ -37,16 +37,17 @@ npm run test:node
 
 | Runtime | Version | Passed | Failed | Files | Duration |
 | ------- | ------- | ------ | ------ | ----- | -------- |
-| Deno    | 2.9+    | **62** | **0**  | 6     | ~0.7s    |
-| Bun     | 1.3+    | **56** | **0**  | 6     | ~0.14s   |
-| Node.js | 22+     | **56** | **0**  | 6     | ~0.3s    |
+| Deno    | 2.9+    | **72** | **0**  | 6     | ~3s      |
+| Bun     | 1.3+    | **66** | **0**  | 6     | ~2.5s    |
+| Node.js | 22+     | **66** | **0**  | 6     | ~3s      |
 
-> 56 cases across 6 files. Deno also runs one `@dreamer/test` cleanup step per
-> file, so its total is 62. Bun and Node count the 56 cases. No browser tests
+> 66 cases across 6 files. Deno also runs one `@dreamer/test` cleanup step per
+> file, so its total is 72. Bun and Node count the 66 cases. No browser tests
 > and no external services. **0 failures** on all three runtimes.
 >
-> `deno coverage --include` on this run: `src/mod.ts`, `src/view.ts`,
-> `src/react.ts`, and `src/preact.ts` are each 100% line, branch, and function.
+> `deno coverage --include=src` on this run: line 93.5%, branch 94.2%, function
+> 92.9%. `src/view.ts`, `src/react.ts`, and `src/preact.ts` are each 100%.
+> `src/mod.ts` is 95.0% line. `src/indexeddb.ts` is 79.5% line.
 
 ### Test File Statistics
 
@@ -54,7 +55,7 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 
 | # | Test File        | Cases | Status        | Description                                                   |
 | - | ---------------- | ----- | ------------- | ------------------------------------------------------------- |
-| 1 | `mod.test.ts`    | 31    | ✅ All passed | defineStore, persist, registry, subscribe/getState            |
+| 1 | `mod.test.ts`    | 41    | ✅ All passed | defineStore, persist, IndexedDB, registry, subscribe/getState |
 | 2 | `view.test.ts`   | 10    | ✅ All passed | useStoreSignal: per-field signals, dropped keys, NaN, dispose |
 | 3 | `react.test.ts`  | 7     | ✅ All passed | useStore re-renders on setState, assign, getter; SSR          |
 | 4 | `preact.test.ts` | 5     | ✅ All passed | useStore re-renders on setState, assign, getter               |
@@ -97,11 +98,19 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 | ✅ persist without storage uses initial state              | Pass   |
 | ✅ persist with mock storage restores and saves state      | Pass   |
 | ✅ persist without key uses defineStore key as storage key | Pass   |
+| ✅ Promise getItem hydrates later; a prior setState wins   | Pass   |
+| ✅ Rejected getItem or setItem does not throw              | Pass   |
+| ✅ Expired envelope is dropped; a live ttl deletes it      | Pass   |
+| ✅ fields.maxSize trims only the named array               | Pass   |
+| ✅ fields.ttl drops only that saved field                  | Pass   |
+| ✅ A fields name missing from state throws                 | Pass   |
+| ✅ IndexedDB round-trip; missing indexedDB does not throw  | Pass   |
 
 **Implementation Highlights**:
 
 - ✅ Optional persist.key (defaults to defineStore key)
 - ✅ Optional persist.storage (defaults to localStorage when available)
+- ✅ `ttl` and `fields` are optional and apply to any StorageLike
 - ✅ Restore on init, save on set
 
 ### 3. defineStore edge cases
@@ -172,7 +181,7 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 | defineStore with getters + actions    | ✅ Tuple and object                                                   |
 | Same key singleton                    | ✅ Same instance returned                                             |
 | subscribe / getState (reactivity)     | ✅ Notify on setState; getState() snapshot                            |
-| persist (key, storage, restore, save) | ✅ Restore, save, default key                                         |
+| persist (key, storage, ttl, fields)   | ✅ Any StorageLike; ttl and fields optional; IndexedDB included      |
 | set(value) and set(fn)                | ✅ Both forms tested                                                  |
 | defineStore return inference          | ✅ Object and tuple forms; useStoreSignal keeps the type              |
 
@@ -189,20 +198,19 @@ Counts below are cases. Deno's per-file total is one higher because of cleanup.
 2. ✅ **Reactivity**: subscribe and getState on store for View/React/Preact
 3. ✅ **View-style actions**: Direct assignment (this.xxx = value) and setState
 4. ✅ **Global singleton**: Same key returns same instance
-5. ✅ **Persist**: Optional key/storage, restore on init, save on set; errors
+5. ✅ **Persist**: Optional key/storage/ttl/fields; any StorageLike; errors
    handled
 6. ✅ **Types**: `defineStore` infers the store from the config
 7. ✅ **Adapter tests**: view (10), react (7), preact (5) cover re-render and
    the full store shape
-8. ✅ **100% pass rate**: 56 cases, 0 failed on Deno, Bun, and Node. Library
-   `src/` is 100% line, branch, and function
+8. ✅ **100% pass rate**: 66 cases, 0 failed on Deno, Bun, and Node
 
 ## Conclusion
 
-@dreamer/store 2.0.0 passed 56 cases on Deno, Bun, and Node (Deno reports 62
-including cleanup). defineStore (tuple and object), persist, the registry, and
-the View, React, and Preact adapters are covered. `src/mod.ts`, `src/view.ts`,
-`src/react.ts`, and `src/preact.ts` are each 100% line, branch, and function.
-The implementation is suitable for production use.
+@dreamer/store 2.0.0 passed 66 cases on Deno, Bun, and Node (Deno reports 72
+including cleanup). defineStore (tuple and object), persist (`ttl`, `fields`,
+IndexedDB), the registry, and the View, React, and Preact adapters are covered.
+`src/` line coverage is 93.5%. The implementation is suitable for production
+use.
 
-**Total cases**: 56 (mod 31 + view 10 + react 7 + preact 5 + infer 2 + dom 1).
+**Total cases**: 66 (mod 41 + view 10 + react 7 + preact 5 + infer 2 + dom 1).

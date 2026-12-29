@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`createIndexedDBStorage`**: IndexedDB `StorageLike` for `persist.storage`.
+  Defaults are database `dreamer-store`, object store `state`, and version `1`.
+- **`persist.ttl`**: optional whole-snapshot lifetime in seconds. Each write
+  restarts it. Omit it, or use `0` or a negative number, and the snapshot does
+  not expire.
+- **`persist.fields`**: optional per-field `ttl` and `maxSize`. `maxSize` keeps
+  the newest tail of that array. A field name that is not an own property of
+  `state` throws when `defineStore` runs.
+- **Async storage**: `getItem`, `setItem`, and `removeItem` may return a
+  Promise. A resolved read is ignored when `setState` already ran.
+
+### Changed
+
+- `ttl` and `fields` are independent and both optional. Omitting both still
+  stores the raw snapshot with no expiry and no cap.
+- The same persist options apply to `localStorage`, IndexedDB, and any custom
+  `StorageLike`. IndexedDB is not a separate persist mode.
+- Field expiry and `maxSize` change the saved snapshot. The live in-memory
+  state stays until the next `defineStore`.
+- Appending with `array.push` does not notify or persist. Assign a new array.
+
 ## [2.0.0] - 2026-12-29
 
 ### Added

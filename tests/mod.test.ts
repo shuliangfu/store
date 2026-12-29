@@ -3,7 +3,8 @@
  */
 
 import { describe, expect, it } from "@dreamer/test";
-import { defineStore } from "../src/mod.ts";
+import { createIndexedDBStorage, defineStore } from "../src/mod.ts";
+import { installFakeIndexedDB } from "./fake-indexeddb.ts";
 
 describe("defineStore", () => {
   const key = "test-store-" + Math.random().toString(36).slice(2);
@@ -635,6 +636,325 @@ describe("defineStore persist 细节", () => {
       expect(get().count).toBe(2);
     } finally {
       if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+    }
+  });
+
+  it("getItem 返回 Promise 时稍后恢复，setState 再写回", async () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: (key) => Promise.resolve(mem[key] ?? null),
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+    };
+    const k = "persist-async-" + Math.random().toString(36).slice(2);
+    mem[k] = JSON.stringify({ count: 3 });
+    const result = defineStore(k, {
+      state: { count: 0 },
+      persist: { storage },
+      asObject: false,
+    }) as [() => { count: number }, (v: { count: number }) => void];
+    expect(result[0]().count).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result[0]().count).toBe(3);
+    result[1]({ count: 4 });
+    expect(mem[k]).toBe(JSON.stringify({ count: 4 }));
+  });
+
+  it("异步恢复完成前的 setState 不会被旧数据盖掉", async () => {
+    let resolveGet: (value: string | null) => void = () => {};
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+    };
+    const k = "persist-epoch-" + Math.random().toString(36).slice(2);
+    const result = defineStore(k, {
+      state: { count: 0 },
+      persist: { storage },
+      asObject: false,
+    }) as [() => { count: number }, (v: { count: number }) => void];
+    result[1]({ count: 9 });
+    resolveGet(JSON.stringify({ count: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result[0]().count).toBe(9);
+    expect(mem[k]).toBe(JSON.stringify({ count: 9 }));
+  });
+
+  it("getItem 或 setItem 的 Promise 拒绝时不把错误抛出 store", async () => {
+    const k = "persist-reject-" + Math.random().toString(36).slice(2);
+    const result = defineStore(k, {
+      state: { count: 1 },
+      persist: {
+        storage: {
+          getItem: () => Promise.reject(new Error("get failed")),
+          setItem: () => Promise.reject(new Error("set failed")),
+        },
+      },
+      asObject: false,
+    }) as [() => { count: number }, (v: { count: number }) => void];
+    expect(result[0]().count).toBe(1);
+    result[1]({ count: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result[0]().count).toBe(2);
+  });
+
+  it("过期的持久化快照会丢掉，没过期的还能恢复", async () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: (key) => mem[key] ?? null,
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+      removeItem: (key) => {
+        delete mem[key];
+      },
+    };
+    const expiredKey = "persist-expired-" + Math.random().toString(36).slice(2);
+    mem[expiredKey] = JSON.stringify({
+      "dreamer.store.persist": 1,
+      exp: Date.now() - 1000,
+      d: JSON.stringify({ count: 9 }),
+    });
+    const expired = defineStore(expiredKey, {
+      state: { count: 0 },
+      persist: { storage, ttl: 60 },
+      asObject: false,
+    }) as [() => { count: number }, (v: unknown) => void];
+    expect(expired[0]().count).toBe(0);
+    expect(mem[expiredKey]).toBeUndefined();
+
+    const liveKey = "persist-live-" + Math.random().toString(36).slice(2);
+    mem[liveKey] = JSON.stringify({
+      "dreamer.store.persist": 1,
+      exp: Date.now() + 60_000,
+      d: JSON.stringify({ count: 6 }),
+    });
+    const live = defineStore(liveKey, {
+      state: { count: 0 },
+      persist: { storage, ttl: 60 },
+      asObject: false,
+    }) as [() => { count: number }, (v: { count: number }) => void];
+    expect(live[0]().count).toBe(6);
+    live[1]({ count: 7 });
+    const saved = JSON.parse(mem[liveKey]) as { exp: number; d: string };
+    expect(saved.exp).toBeGreaterThan(Date.now());
+    expect(saved.d).toBe(JSON.stringify({ count: 7 }));
+  });
+
+  it("ttl 到点后自动删掉已存快照，下次不再恢复", async () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: (key) => mem[key] ?? null,
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+      removeItem: (key) => {
+        delete mem[key];
+      },
+    };
+    const k = "persist-ttl-" + Math.random().toString(36).slice(2);
+    const result = defineStore(k, {
+      state: { count: 1 },
+      persist: { storage, ttl: 1 },
+      asObject: false,
+    }) as [() => { count: number }, (v: { count: number }) => void];
+    result[1]({ count: 4 });
+    expect(mem[k]).toContain("dreamer.store.persist");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(mem[k]).toBeUndefined();
+    const again = defineStore(k + "-next", {
+      state: { count: 0 },
+      persist: { key: k, storage, ttl: 1 },
+      asObject: false,
+    }) as [() => { count: number }, (v: unknown) => void];
+    expect(again[0]().count).toBe(0);
+  });
+
+  it("fields.maxSize 只截断点名的数组，其它字段整份保留", () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: (key) => mem[key] ?? null,
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+    };
+    const k = "persist-fields-size-" + Math.random().toString(36).slice(2);
+    mem[k] = JSON.stringify({
+      draft: "hello",
+      messages: [1, 2, 3, 4],
+      tags: ["a", "b", "c"],
+    });
+    const result = defineStore(k, {
+      state: {
+        draft: "",
+        messages: [] as number[],
+        tags: [] as string[],
+      },
+      persist: { storage, fields: { messages: { maxSize: 2 } } },
+      asObject: false,
+    }) as [
+      () => { draft: string; messages: number[]; tags: string[] },
+      (
+        v: { draft: string; messages: number[]; tags: string[] },
+      ) => void,
+    ];
+    expect(result[0]()).toEqual({
+      draft: "hello",
+      messages: [3, 4],
+      tags: ["a", "b", "c"],
+    });
+    expect(JSON.parse(mem[k])).toEqual({
+      draft: "hello",
+      messages: [3, 4],
+      tags: ["a", "b", "c"],
+    });
+
+    result[1]({
+      draft: "next",
+      messages: [3, 4, 5, 6],
+      tags: ["a", "b", "c", "d"],
+    });
+    expect(result[0]()).toEqual({
+      draft: "next",
+      messages: [5, 6],
+      tags: ["a", "b", "c", "d"],
+    });
+    expect(JSON.parse(mem[k])).toEqual({
+      draft: "next",
+      messages: [5, 6],
+      tags: ["a", "b", "c", "d"],
+    });
+  });
+
+  it("fields.ttl 到期后只丢掉该字段，其它字段还在", async () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem: (key) => mem[key] ?? null,
+      setItem: (key, value) => {
+        mem[key] = value;
+      },
+    };
+    const k = "persist-fields-ttl-" + Math.random().toString(36).slice(2);
+    const fields = {
+      messages: { maxSize: 2, ttl: 1 },
+      draft: { ttl: 60 },
+    };
+    const result = defineStore(k, {
+      state: { draft: "", messages: [] as number[] },
+      persist: { storage, fields },
+      asObject: false,
+    }) as [
+      () => { draft: string; messages: number[] },
+      (v: { draft: string; messages: number[] }) => void,
+    ];
+    result[1]({ draft: "hi", messages: [1, 2, 3] });
+    expect(result[0]()).toEqual({ draft: "hi", messages: [2, 3] });
+
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const saved = JSON.parse(mem[k]) as {
+      d: string;
+      fieldExp?: Record<string, number>;
+    };
+    expect(JSON.parse(saved.d)).toEqual({ draft: "hi", messages: [] });
+    expect(saved.fieldExp?.messages).toBeUndefined();
+    expect(saved.fieldExp?.draft).toBeGreaterThan(Date.now());
+    expect(result[0]().messages).toEqual([2, 3]);
+
+    const again = defineStore(k + "-next", {
+      state: { draft: "", messages: [] as number[] },
+      persist: { key: k, storage, fields },
+      asObject: false,
+    }) as [() => { draft: string; messages: number[] }, (v: unknown) => void];
+    expect(again[0]()).toEqual({ draft: "hi", messages: [] });
+  });
+
+  it("fields 的字段不在 state 上时抛错，并且不登记这个 store", () => {
+    const k = "persist-fields-missing-" + Math.random().toString(36).slice(2);
+    const fields = { messages: { maxSize: 10000 } } as {
+      draft?: { maxSize?: number };
+    };
+    let message = "";
+    try {
+      defineStore(k, {
+        state: { draft: "" },
+        persist: { fields },
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toBe('persist.fields 的 "messages" 在 state 里不存在');
+
+    const ok = defineStore(k, {
+      state: { draft: "kept" },
+    }) as { draft: string };
+    expect(ok.draft).toBe("kept");
+  });
+});
+
+describe("createIndexedDBStorage", () => {
+  it("能把 state 存进 IndexedDB，再恢复出来", async () => {
+    const restore = installFakeIndexedDB();
+    try {
+      const storage = createIndexedDBStorage({
+        dbName: "store-" + Math.random().toString(36).slice(2),
+      });
+      const persistKey = "idb-key-" + Math.random().toString(36).slice(2);
+      const storeKey = "idb-store-" + Math.random().toString(36).slice(2);
+      await storage.setItem(persistKey, JSON.stringify({ count: 5 }));
+      const store = defineStore(storeKey, {
+        state: { count: 0 },
+        persist: { key: persistKey, storage },
+      }) as {
+        count: number;
+        setState: (value: { count: number }) => void;
+        subscribe: (listener: () => void) => () => void;
+      };
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error("indexedDB hydrate timeout")),
+          1000,
+        );
+        const finish = () => {
+          if (store.count !== 5) return;
+          clearTimeout(timer);
+          unsub();
+          resolve();
+        };
+        const unsub = store.subscribe(finish);
+        finish();
+      });
+      store.setState({ count: 6 });
+      expect(await storage.getItem(persistKey)).toBe(
+        JSON.stringify({ count: 6 }),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it("没有 indexedDB 时 defineStore 不抛错，保留初始 state", async () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    try {
+      const storage = createIndexedDBStorage({
+        dbName: "missing-" + Math.random().toString(36).slice(2),
+      });
+      const k = "idb-missing-" + Math.random().toString(36).slice(2);
+      const store = defineStore(k, {
+        state: { count: 1 },
+        persist: { storage },
+      }) as { count: number };
+      expect(store.count).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(store.count).toBe(1);
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "indexedDB", desc);
     }
   });
 });

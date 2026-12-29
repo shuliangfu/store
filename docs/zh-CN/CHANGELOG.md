@@ -7,6 +7,28 @@
 
 ---
 
+## [未发布]
+
+### 新增
+
+- **`createIndexedDBStorage`**：给 `persist.storage` 用的 IndexedDB
+  `StorageLike`。默认数据库 `dreamer-store`，对象仓库 `state`，版本 `1`。
+- **`persist.ttl`**：可选，整份快照的秒数。每次写入重新计时。不写、写 `0` 或
+  负数时，整份快照不过期。
+- **`persist.fields`**：可选，按字段设置 `ttl` 和 `maxSize`。`maxSize` 只留该数组
+  末尾最新的若干条。字段名不是 `state` 自己的属性时，`defineStore` 抛错。
+- **异步存储**：`getItem`、`setItem`、`removeItem` 可以返回 Promise。已经
+  `setState` 之后，迟到的读取结果会被丢掉。
+
+### 变更
+
+- `ttl` 和 `fields` 互不依赖，两个都可选。两个都不写时，仍保存原来的原始快照，
+  不过期，也不截断。
+- 同一套持久化配置适用于 `localStorage`、IndexedDB 和任意自定义 `StorageLike`。
+  IndexedDB 不是单独的一种持久化模式。
+- 字段过期和 `maxSize` 只改已存快照。当前内存里的 state 留到下次 `defineStore`。
+- 用 `array.push` 追加不会通知，也不会保存。需要赋一个新数组。
+
 ## [2.0.0] - 2026-12-29
 
 ### 新增
