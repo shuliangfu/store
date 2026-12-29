@@ -4,16 +4,6 @@
 
 import { defineStore } from "../src/mod.ts";
 
-type State = { count: number; step: number; history: number[] };
-type Actions = {
-  increment: () => void;
-  decrement: () => void;
-  reset: () => void;
-  setStep: (step: number) => void;
-  addToHistory: () => void;
-  clearHistory: () => void;
-};
-
 const result = defineStore("counter-mixed", {
   state: { count: 0, step: 1, history: [] as number[] },
   actions: {
@@ -40,7 +30,7 @@ const result = defineStore("counter-mixed", {
     },
   },
   asObject: false,
-}) as [() => State, (v: State | ((p: State) => State)) => void, Actions];
+});
 const [get, , actions] = result;
 
 function example() {

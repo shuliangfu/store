@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "@dreamer/test";
-import { createEffect } from "@dreamer/view/reactivity";
+import { createEffect, createRoot } from "@dreamer/view/reactivity";
 import { defineStore } from "../src/mod.ts";
 import { useStoreSignal } from "../src/view.ts";
 
@@ -86,10 +86,145 @@ describe("useStoreSignal (view adapter)", () => {
       web3ReadCount++;
     });
     expect(web3ReadCount).toBe(1);
-    store.setState({ contracts: { x: 1 } });
+    store.setState({ web3: null, contracts: { x: 1 } });
     expect(web3ReadCount).toBe(1);
-    store.setState({ web3: "ok" });
+    store.setState({ web3: "ok", contracts: { x: 1 } });
     await new Promise((r) => setTimeout(r, 0));
     expect(web3ReadCount).toBe(2);
+  });
+
+  it("setState 整表替换时，被丢掉的字段读到 undefined", () => {
+    const store = defineStore(key + "-e", {
+      state: { a: 1, b: 2 },
+    }) as {
+      a: number;
+      b: number | undefined;
+      setState: (v: unknown) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { a: number; b?: number };
+    };
+    const state = useStoreSignal(store);
+    store.setState({ a: 3 });
+    expect(state.a).toBe(3);
+    expect(state.b).toBeUndefined();
+    expect(store.getState()).toEqual({ a: 3 });
+  });
+
+  it("一次 setState 改两个字段时，同时读取的 effect 只多跑一次", async () => {
+    const store = defineStore(key + "-f", {
+      state: { a: 1, b: 2 },
+    }) as {
+      a: number;
+      b: number;
+      setState: (v: unknown) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { a: number; b: number };
+    };
+    const state = useStoreSignal(store);
+    let runs = 0;
+    createEffect(() => {
+      void state.a;
+      void state.b;
+      runs++;
+    });
+    expect(runs).toBe(1);
+    store.setState({ a: 3, b: 4 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs).toBe(2);
+    expect(state.a).toBe(3);
+    expect(state.b).toBe(4);
+  });
+
+  it("setState 带上新字段时，代理能读到并被 effect 追踪", async () => {
+    const store = defineStore(key + "-new", {
+      state: { n: 0 },
+    }) as {
+      n: number;
+      extra?: number;
+      setState: (v: unknown) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { n: number; extra?: number };
+    };
+    const state = useStoreSignal(store);
+    let runs = 0;
+    store.setState({ n: 1, extra: 5 });
+    expect(state.extra).toBe(5);
+    createEffect(() => {
+      void state.extra;
+      runs++;
+    });
+    expect(runs).toBe(1);
+    store.setState({ n: 1, extra: 6 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs).toBe(2);
+    expect(state.n).toBe(1);
+  });
+
+  it("NaN 再次写入不会让 effect 重跑", async () => {
+    const store = defineStore(key + "-nan", {
+      state: { n: Number.NaN },
+    }) as {
+      n: number;
+      setState: (v: unknown) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { n: number };
+    };
+    const state = useStoreSignal(store);
+    let runs = 0;
+    createEffect(() => {
+      void state.n;
+      runs++;
+    });
+    expect(runs).toBe(1);
+    store.setState({ n: Number.NaN });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs).toBe(1);
+    store.setState({ n: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs).toBe(2);
+    expect(state.n).toBe(1);
+  });
+
+  it("getter 透传到原 store，不是独立 signal", () => {
+    const store = defineStore(key + "-getter", {
+      state: { count: 2 },
+      getters: {
+        double() {
+          return this.count * 2;
+        },
+      },
+    }) as {
+      count: number;
+      double: number;
+      setState: (v: { count: number }) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { count: number };
+    };
+    const state = useStoreSignal(store);
+    expect(state.double).toBe(4);
+    expect((state as { missing?: unknown }).missing).toBeUndefined();
+    store.setState({ count: 3 });
+    expect(state.double).toBe(6);
+  });
+
+  it("createRoot 销毁后不再跟随 store", () => {
+    const store = defineStore(key + "-dispose", {
+      state: { n: 0 },
+    }) as {
+      n: number;
+      setState: (v: { n: number }) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { n: number };
+    };
+    let state: { n: number } | undefined;
+    const dispose = createRoot((done) => {
+      state = useStoreSignal(store);
+      return done;
+    });
+    expect(state?.n).toBe(0);
+    dispose();
+    store.setState({ n: 4 });
+    expect(state?.n).toBe(0);
+    expect(store.getState().n).toBe(4);
   });
 });

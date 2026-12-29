@@ -18,13 +18,7 @@ const store = defineStore("counter-preact", {
       this.count += 1;
     },
   },
-}) as unknown as {
-  count: number;
-  setState: (v: unknown) => void;
-  subscribe: (fn: () => void) => () => void;
-  getState: () => { count: number };
-  increment: () => void;
-};
+});
 
 /**
  * 计数器组件：useStore(store) 返回完整 store，可读 state 并调 actions

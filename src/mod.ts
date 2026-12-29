@@ -6,10 +6,6 @@
  * API：
  * - defineStore(key, config) — state / getters / actions / persist，返回 [get, set, getters?, actions?] 或单对象
  * （store 无引用后由 WeakRef/FinalizationRegistry 自动从注册表清理，无单独导出 API）
- *
- * 环境兼容性：
- * - 服务端：❌ 不支持（纯客户端状态管理库）
- * - 客户端：✅ 支持（浏览器环境）
  */
 
 /** 全局 store 注册表 key，用于 code-split 下同一 key 取到同一实例 */
@@ -148,8 +144,8 @@ export interface CreateStoreConfig<
 /** 订阅函数：state 变更时调用，返回取消订阅函数 */
 export type StoreSubscribe = (listener: () => void) => () => void;
 
-/** store 内置：setState、subscribe、getState，定义 StoreType 时可与自定义 state/getters/actions 交叉，不必手写 */
-export type StoreBuiltIn<
+/** store 上的 setState、subscribe、getState */
+type StoreBuiltIn<
   T extends Record<string, unknown> = Record<string, unknown>,
 > = {
   setState: (value: T | ((prev: T) => T)) => void;
@@ -157,24 +153,77 @@ export type StoreBuiltIn<
   getState: () => T;
 };
 
-/** 非函数的键（省略第二泛型时自动当 state） */
-type NonFunctionKeys<T> = {
-  [K in keyof T]: T[K] extends (...args: unknown[]) => unknown ? never : K;
-}[keyof T];
+/** 把交叉类型收成一个对象，查看类型时能直接看到字段 */
+type Prettify<T> = { [K in keyof T]: T[K] };
 
-/** 简洁写法：T 为整 store 形态，第二泛型可省略（自动把非函数键当 state，setState 接受 Partial） */
-export type DefineStoreReturnType<
-  T extends Record<string, unknown>,
-  K extends keyof T = NonFunctionKeys<T> extends keyof T ? NonFunctionKeys<T>
-    : keyof T,
-> = Omit<StoreBuiltIn<Pick<T, K>> & T, "setState"> & {
-  setState: (
-    value: Partial<Pick<T, K>> | ((prev: Pick<T, K>) => Pick<T, K>),
-  ) => void;
+/** 没传 getters / actions 时的占位。键是 never，不会混进 store */
+type NoMembers = Record<never, never>;
+
+/** 返回类型不参与泛型推断，旧版编辑器也不依赖内置 NoInfer */
+type Hide<T> = [T][T extends unknown ? 0 : never];
+
+/** 函数返回值。this 参数不参与推断 */
+type CallReturn<F> = F extends (...args: infer _Args) => infer R ? R : F;
+
+/** 对外可调用的 action：去掉 this，保留参数和返回值 */
+type PublicActions<A> = {
+  [K in keyof A]: A[K] extends (...args: infer P) => infer R ? (...args: P) => R
+    : A[K];
 };
 
+/** 单对象上的 getter：读到的是返回值，不是函数 */
+type GetterValues<G> = {
+  [K in keyof G]: CallReturn<G[K]>;
+};
+
+/** 元组里的 getter：仍是无参函数 */
+type GetterFns<G> = {
+  [K in keyof G]: () => CallReturn<G[K]>;
+};
+
+type HasKeys<T> = [keyof T] extends [never] ? false : true;
+
+/**
+ * action 里的 this：当前 state、setState，以及同 store 的其它 action。
+ * getter 的 this 只有 state，运行时不会挂上 action。
+ */
+type StoreActionThis<T extends Record<string, unknown>, A> = T & {
+  setState: (value: T | ((prev: T) => T)) => void;
+} & A;
+
+type StoreSetter<T> = (value: T | ((prev: T) => T)) => void;
+
+/** asObject: false 时的元组。没有 getters / actions 就不占位 */
+type StoreTuple<T extends Record<string, unknown>, G, A> = HasKeys<G> extends
+  true ? HasKeys<A> extends true ? [
+      () => T,
+      StoreSetter<T>,
+      GetterFns<G>,
+      PublicActions<A>,
+    ]
+  : [() => T, StoreSetter<T>, GetterFns<G>]
+  : HasKeys<A> extends true ? [() => T, StoreSetter<T>, PublicActions<A>]
+  : [() => T, StoreSetter<T>];
+
+/** asObject 默认 true 时的单对象 */
+type StoreObject<T extends Record<string, unknown>, G, A> = Prettify<
+  T & StoreBuiltIn<T> & GetterValues<G> & PublicActions<A>
+>;
+
+/**
+ * 只有 asObject 为 false 时才是元组。包一层元组，避免 boolean 被拆成对象 | 元组，
+ * 编辑器就能直接点出 count / double / increment。
+ */
+type StoreResult<
+  T extends Record<string, unknown>,
+  G,
+  A,
+  AsObject,
+> = [AsObject] extends [false] ? StoreTuple<T, Hide<G>, Hide<A>>
+  : StoreObject<T, Hide<G>, Hide<A>>;
+
 /** 仅 state 时返回对象形态 */
-export type StoreAsObjectStateOnly<T extends Record<string, unknown>> = T & {
+type StoreAsObjectStateOnly<T extends Record<string, unknown>> = T & {
   setState: (value: T | ((prev: T) => T)) => void;
   /** 订阅 state 变更，用于 View/React/Preact 响应式联动 */
   subscribe: StoreSubscribe;
@@ -183,7 +232,7 @@ export type StoreAsObjectStateOnly<T extends Record<string, unknown>> = T & {
 };
 
 /** state + getters 时返回对象形态 */
-export type StoreAsObjectWithGetters<
+type StoreAsObjectWithGetters<
   T extends Record<string, unknown>,
   G extends StoreGetters<T>,
 > = T & {
@@ -193,7 +242,7 @@ export type StoreAsObjectWithGetters<
 } & { [K in keyof G]: ReturnType<G[K]> };
 
 /** state + actions 时返回对象形态 */
-export type StoreAsObject<
+type StoreAsObject<
   T extends Record<string, unknown>,
   A extends Record<string, (...args: unknown[]) => unknown>,
 > = T & {
@@ -203,7 +252,7 @@ export type StoreAsObject<
 } & A;
 
 /** state + getters + actions 时返回对象形态 */
-export type StoreAsObjectWithGettersAndActions<
+type StoreAsObjectWithGettersAndActions<
   T extends Record<string, unknown>,
   G extends StoreGetters<T>,
   A extends Record<string, (...args: unknown[]) => unknown>,
@@ -241,16 +290,39 @@ function getDefaultStorage(): StorageLike | null {
  * @returns [get, set] 或 [get, set, getters] 或 [get, set, actions] 或 [get, set, getters, actions]，或 asObject 时的单对象
  *
  * @example
- * const [get, set, getters, actions] = defineStore("counter", {
+ * const store = defineStore("counter", {
  *   state: { count: 0 },
  *   getters: { double() { return this.count * 2; } },
- *   actions: { increment(step = 1) { this.setState({ ...this, count: this.count + step }); } },
- *   asObject: false,
+ *   actions: { increment(step = 1) { this.count += step; } },
  * });
- * get().count;
- * actions.increment(2);
+ * store.count;
+ * store.double;
+ * store.increment(2);
  */
 export function defineStore<
+  T extends Record<string, unknown>,
+  G extends object = NoMembers,
+  A extends object = NoMembers,
+  AsObject extends boolean = true,
+>(
+  key: string,
+  config: {
+    /** 初始状态（会被浅拷贝） */
+    state: T;
+    /** 派生只读。this 是 state */
+    getters?: G & ThisType<T>;
+    /** 方法。this 是 state + setState + 其它 action，可直接 this.xxx = value */
+    actions?: A & ThisType<StoreActionThis<T, A>>;
+    /** 持久化：初始化从 storage 恢复，set 后写入 */
+    persist?: CreateStorePersistOptions<T>;
+    /** 默认 true 返回单对象；false 返回 [get, set, getters?, actions?] */
+    asObject?: AsObject;
+  },
+): StoreResult<T, G, A, AsObject> {
+  return defineStoreCore(key, config as never) as never;
+}
+
+function defineStoreCore<
   T extends Record<string, unknown>,
   G extends StoreGetters<T> = StoreGetters<T>,
   A extends Record<string, (...args: unknown[]) => unknown> = Record<

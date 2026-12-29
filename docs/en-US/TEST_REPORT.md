@@ -5,9 +5,9 @@ English | [中文 (Chinese)](../zh-CN/TEST_REPORT.md)
 ## 📊 Test Overview
 
 - **Package**: `@dreamer/store`
-- **Version**: **1.1.0** (aligned with `deno.json`/`package.json`)
-- **Test framework**: @dreamer/test@^1.2.3
-- **Report date**: **2026-07-23**
+- **Version**: **2.0.0** (aligned with `deno.json`/`package.json`)
+- **Test framework**: @dreamer/test@^1.2.6
+- **Report date**: **2026-12-29**
 - **Test environment**: Deno 2.9+ / Bun 1.3+ / Node.js 22+
 
 ---
@@ -33,33 +33,39 @@ npm run test:node
 
 ## 📈 Test Results
 
-### Runtime Compatibility
+### Runtimes
 
-| Runtime  | Version | Passed  | Failed | Files | Duration |
-| -------- | ------- | ------- | ------ | ----- | -------- |
-| Deno     | 2.9+    | **31**  | **0**  | 4     | ~0.2s    |
-| Bun      | 1.3+    | **27**  | **0**  | 4     | ~0.06s   |
-| Node.js  | 22+     | **4/4** | **0**  | 4     | ~5s      |
+| Runtime | Version | Passed | Failed | Files | Duration |
+| ------- | ------- | ------ | ------ | ----- | -------- |
+| Deno    | 2.9+    | **62** | **0**  | 6     | ~0.7s    |
+| Bun     | 1.3+    | **56** | **0**  | 6     | ~0.14s   |
+| Node.js | 22+     | **56** | **0**  | 6     | ~0.3s    |
 
-> All 4 test files are pure unit tests — no browser tests, no external services,
-> no exclusions needed. Deno/Bun counts differ due to runner counting
-> conventions (framework cleanup counted once per file); treat **0 failures** as
-> the invariant.
+> 56 cases across 6 files. Deno also runs one `@dreamer/test` cleanup step per
+> file, so its total is 62. Bun and Node count the 56 cases. No browser tests
+> and no external services. **0 failures** on all three runtimes.
+>
+> `deno coverage --include` on this run: `src/mod.ts`, `src/view.ts`,
+> `src/react.ts`, and `src/preact.ts` are each 100% line, branch, and function.
 
 ### Test File Statistics
 
-| #  | Test File        | Tests | Status        | Description                                                                    |
-| -- | ---------------- | ----- | ------------- | ------------------------------------------------------------------------------ |
-| 1  | `mod.test.ts`    | 17    | ✅ All passed | defineStore, persist, edge cases, subscribe/getState on store                  |
-| 2  | `view.test.ts`   | 5     | ✅ All passed | useStoreSignal: Signal + granular field effects, setState, full store shape    |
-| 3  | `react.test.ts`  | 5     | ✅ All passed | useStore contract + useStore(store) returns full store, read state & actions   |
-| 4  | `preact.test.ts` | 4     | ✅ All passed | useStore contract + useStore(store) returns full store, read state & actions   |
+Counts below are cases. Deno's per-file total is one higher because of cleanup.
+
+| # | Test File        | Cases | Status        | Description                                                   |
+| - | ---------------- | ----- | ------------- | ------------------------------------------------------------- |
+| 1 | `mod.test.ts`    | 31    | ✅ All passed | defineStore, persist, registry, subscribe/getState            |
+| 2 | `view.test.ts`   | 10    | ✅ All passed | useStoreSignal: per-field signals, dropped keys, NaN, dispose |
+| 3 | `react.test.ts`  | 7     | ✅ All passed | useStore re-renders on setState, assign, getter; SSR          |
+| 4 | `preact.test.ts` | 5     | ✅ All passed | useStore re-renders on setState, assign, getter               |
+| 5 | `infer.test.ts`  | 2     | ✅ All passed | defineStore infers object and tuple types without a cast      |
+| 6 | `dom.test.ts`    | 1     | ✅ All passed | ensureDom early return and non-writable global assignment     |
 
 ---
 
 ## Functional Test Details
 
-### 1. defineStore (mod.test.ts) - 9 tests
+### 1. defineStore core cases
 
 | Test Scenario                                                                           | Status |
 | --------------------------------------------------------------------------------------- | ------ |
@@ -84,7 +90,7 @@ npm run test:node
   setState
 - ✅ Same key returns same store instance (global registry)
 
-### 2. defineStore persist (mod.test.ts) - 3 tests
+### 2. defineStore persist
 
 | Test Scenario                                              | Status |
 | ---------------------------------------------------------- | ------ |
@@ -98,7 +104,7 @@ npm run test:node
 - ✅ Optional persist.storage (defaults to localStorage when available)
 - ✅ Restore on init, save on set
 
-### 3. defineStore Edge Cases (mod.test.ts) - 4 tests
+### 3. defineStore edge cases
 
 | Test Scenario                                                                | Status |
 | ---------------------------------------------------------------------------- | ------ |
@@ -112,7 +118,7 @@ npm run test:node
 - ✅ Empty state and consecutive updates behave correctly
 - ✅ Persist errors (getItem/setItem throw) are caught; state remains consistent
 
-### 4. View adapter (view.test.ts) - 5 tests
+### 4. View adapter
 
 | Test Scenario                                                                           | Status |
 | --------------------------------------------------------------------------------------- | ------ |
@@ -124,10 +130,10 @@ npm run test:node
 **Implementation Highlights**:
 
 - ✅ useStoreSignal(store) subscribes to store and returns a proxy: state keys
-  use **@dreamer/view** **SignalRef** (`.value`), actions/getters/setState are
+  use **@dreamer/view** **Signal** (`.value`), actions/getters/setState are
   forwarded to the store.
 
-### 5. React adapter (react.test.ts) - 5 tests
+### 5. React adapter
 
 | Test Scenario                                                                    | Status |
 | -------------------------------------------------------------------------------- | ------ |
@@ -141,7 +147,7 @@ npm run test:node
 - ✅ defineStore asObject store fulfills useStore (useSyncExternalStore)
   contract; useStore(store) returns the store itself for state + actions.
 
-### 6. Preact adapter (preact.test.ts) - 4 tests
+### 6. Preact adapter
 
 | Test Scenario                                                      | Status |
 | ------------------------------------------------------------------ | ------ |
@@ -158,24 +164,24 @@ npm run test:node
 
 ### API Coverage
 
-| API / Behaviour                                   | Coverage                                                              |
-| ------------------------------------------------- | --------------------------------------------------------------------- |
-| defineStore(key, { state })                       | ✅ Tuple and object return                                            |
-| defineStore with getters                          | ✅ Tuple [get, set, getters] and object                               |
-| defineStore with actions                          | ✅ Tuple [get, set, actions] and object; setState and direct this.xxx |
-| defineStore with getters + actions                | ✅ Tuple and object                                                   |
-| Same key singleton                                | ✅ Same instance returned                                             |
-| subscribe / getState (reactivity)                 | ✅ Notify on setState; getState() snapshot                            |
-| persist (key, storage, restore, save)             | ✅ Restore, save, default key                                         |
-| set(value) and set(fn)                            | ✅ Both forms tested                                                  |
-| StoreBuiltIn\<T\>, DefineStoreReturnType\<T, K?\> | ✅ Typing helpers for store shape; optional state keys param          |
+| API / Behaviour                       | Coverage                                                              |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| defineStore(key, { state })           | ✅ Tuple and object return                                            |
+| defineStore with getters              | ✅ Tuple [get, set, getters] and object                               |
+| defineStore with actions              | ✅ Tuple [get, set, actions] and object; setState and direct this.xxx |
+| defineStore with getters + actions    | ✅ Tuple and object                                                   |
+| Same key singleton                    | ✅ Same instance returned                                             |
+| subscribe / getState (reactivity)     | ✅ Notify on setState; getState() snapshot                            |
+| persist (key, storage, restore, save) | ✅ Restore, save, default key                                         |
+| set(value) and set(fn)                | ✅ Both forms tested                                                  |
+| defineStore return inference          | ✅ Object and tuple forms; useStoreSignal keeps the type              |
 
 ### Adapter Coverage
 
-| Adapter        | Coverage                                                                       |
-| -------------- | ------------------------------------------------------------------------------ |
-| View           | ✅ useStoreSignal: SignalRef per field, granular effects, setState, full store |
-| React / Preact | ✅ subscribe, getState; useStore(store) returns full store, state + actions    |
+| Adapter        | Coverage                                                                        |
+| -------------- | ------------------------------------------------------------------------------- |
+| View           | ✅ useStoreSignal: Signal per field, batch, dropped keys, NaN, onCleanup        |
+| React / Preact | ✅ getState snapshot; external setState, assign, and getters re-render the view |
 
 ## Strengths
 
@@ -185,19 +191,18 @@ npm run test:node
 4. ✅ **Global singleton**: Same key returns same instance
 5. ✅ **Persist**: Optional key/storage, restore on init, save on set; errors
    handled
-6. ✅ **Type helpers**: StoreBuiltIn\<T\>, DefineStoreReturnType\<T, K?\> for
-   concise StoreType
-7. ✅ **Adapter tests**: view (4), react (5), preact (4) cover reactive contract
-   and full-store return
-8. ✅ **100% pass rate**: 30 tests (Deno), 27 (Bun), 0 failed
+6. ✅ **Types**: `defineStore` infers the store from the config
+7. ✅ **Adapter tests**: view (10), react (7), preact (5) cover re-render and
+   the full store shape
+8. ✅ **100% pass rate**: 56 cases, 0 failed on Deno, Bun, and Node. Library
+   `src/` is 100% line, branch, and function
 
 ## Conclusion
 
-@dreamer/store is fully tested with 31 tests passing (Deno) and 100% pass rate.
-defineStore (tuple and object forms), persist behaviour, edge cases, reactivity
-(subscribe/getState), and View/React/Preact adapters (useStoreSignal, useStore
-returning full store) are covered. StoreBuiltIn and DefineStoreReturnType
-support concise store typing. The implementation is suitable for production use.
+@dreamer/store 2.0.0 passed 56 cases on Deno, Bun, and Node (Deno reports 62
+including cleanup). defineStore (tuple and object), persist, the registry, and
+the View, React, and Preact adapters are covered. `src/mod.ts`, `src/view.ts`,
+`src/react.ts`, and `src/preact.ts` are each 100% line, branch, and function.
+The implementation is suitable for production use.
 
-**Total tests**: 31 (17 mod + 5 view + 5 react + 4 preact; Bun reports 28 for
-the same file set).
+**Total cases**: 56 (mod 31 + view 10 + react 7 + preact 5 + infer 2 + dom 1).

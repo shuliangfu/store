@@ -1,8 +1,8 @@
 # @dreamer/store
 
-> A client-side state management library (Deno / Bun / Node.js 22+) with the same
-> API style as @dreamer/view store: global keyed stores, getters, actions, and
-> optional persist.
+> A client-side state management library (Deno / Bun / Node.js 22+) with the
+> same API style as @dreamer/view store: global keyed stores, getters, actions,
+> and optional persist.
 
 [![JSR](https://jsr.io/badges/@dreamer/store)](https://jsr.io/@dreamer/store)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
@@ -53,20 +53,20 @@ npx jsr add @dreamer/store
 framework so the store triggers re-renders or effects.
 
 - View: `jsr:@dreamer/store/view` → `useStoreSignal`
-- React: `jsr:@dreamer/store/react` → `useStore` (requires React 18+)
-- Preact: `jsr:@dreamer/store/preact` → `useStore` (requires Preact with compat)
+- React: `jsr:@dreamer/store/react` → `useStore`
+- Preact: `jsr:@dreamer/store/preact` → `useStore` (`preact/compat`)
 
 ---
 
-## 🌍 Environment compatibility
+## 🌍 Runtimes
 
-| Environment  | Version | Support                                                    |
-| ------------ | ------- | ---------------------------------------------------------- |
-| **Deno**     | 2.6+    | ✅                                                         |
-| **Bun**      | 1.3+    | ✅                                                         |
-| **Node.js**  | 22+     | ✅                                                         |
-| Server       | -       | ❌ (client-only; persist uses localStorage when available) |
-| Browser      | -       | ✅                                                         |
+| Environment | Version | Support                                                    |
+| ----------- | ------- | ---------------------------------------------------------- |
+| **Deno**    | 2.6+    | ✅                                                         |
+| **Bun**     | 1.3+    | ✅                                                         |
+| **Node.js** | 22+     | ✅                                                         |
+| Server      | -       | ❌ (client-only; persist uses localStorage when available) |
+| Browser     | -       | ✅                                                         |
 
 ---
 
@@ -83,11 +83,8 @@ framework so the store triggers re-renders or effects.
     localStorage), `serialize` / `deserialize`
   - Restore on init; save on every set
 - **TypeScript**
-  - Full types for state, getters, actions, and return shapes
-  - **StoreBuiltIn\<T\>**: built-in setState, subscribe, getState (for StoreType
-    intersection)
-  - **DefineStoreReturnType\<T, K?\>**: one-object store type; T = state +
-    getters + actions, optional K = state keys (omit to infer non-function keys)
+  - `defineStore` infers state fields, getter values, and action parameters from
+    the config. `useStore` and `useStoreSignal` return that same type
 - **Framework adapters**
   - **View**: `useStoreSignal(store)` — returns a reactive state object; read
     `state.xxx` in `createEffect` to react.
@@ -217,7 +214,7 @@ updates.
 ```typescript
 import { defineStore } from "jsr:@dreamer/store";
 import { useStoreSignal } from "jsr:@dreamer/store/view";
-import { createEffect } from "@dreamer/view/effect";
+import { createEffect } from "@dreamer/view/reactivity";
 
 const store = defineStore("counter", {
   state: { count: 0 },
@@ -241,8 +238,9 @@ createEffect(() => {
 
 ### React — `@dreamer/store/react`
 
-**useStore(store)** returns the current state and re-renders the component when
-the store changes (uses `useSyncExternalStore`). Requires React 18+.
+**useStore(store)** returns the store and re-renders the component when state
+changes. The snapshot passed to `useSyncExternalStore` is `getState()`. React 19
+compares snapshots with `Object.is`.
 
 ```typescript
 import { defineStore } from "jsr:@dreamer/store";
@@ -268,9 +266,9 @@ function Counter() {
 }
 ```
 
-| Export            | Description                                                                  |
-| ----------------- | ---------------------------------------------------------------------------- |
-| `useStore(store)` | Hook that returns `store.getState()` and re-renders when the store notifies. |
+| Export            | Description                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `useStore(store)` | Returns the store and re-renders when state changes. The snapshot is `getState()`. |
 
 ### Preact — `@dreamer/store/preact`
 
@@ -301,9 +299,9 @@ function Counter() {
 }
 ```
 
-| Export            | Description                                                                        |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| `useStore(store)` | Same as React: returns current state and re-renders on store change (Preact only). |
+| Export            | Description                                                         |
+| ----------------- | ------------------------------------------------------------------- |
+| `useStore(store)` | Same as React: returns the store and re-renders when state changes. |
 
 ---
 
@@ -353,21 +351,21 @@ creates a new instance and restores from persist. There is no separate
 - `CreateStoreConfig<T, G, A>` — Config shape for `defineStore`.
 - `StoreActionContextBase<T>`, `StoreActionContext<T, A>`, `StoreGetters<T>`,
   `StoreActions<T, A>` — For typing getters/actions.
-- `StoreBuiltIn<T>` — setState, subscribe, getState (intersect with your
-  StoreType when needed).
-- `DefineStoreReturnType<T, K?>` — Concise store type:
-  `DefineStoreReturnType<{ count: number; double: number; increment: () => void }>`;
-  optional second generic = state keys.
 
 ---
 
 ## 📋 Changelog
 
-### [1.0.4] - 2026-03-22
+### [2.0.0] - 2026-12-29
 
-- **Fixed**: View adapter `useStoreSignal` uses **`SignalRef`** (`.value`) with
-  **@dreamer/view@1.3+** `createSignal`. **Changed**: **@dreamer/view**
-  **^1.3.4**.
+- **Added**: `defineStore` infers state, getter values, and action parameters.
+  `useStore` and `useStoreSignal` keep that type.
+- **Changed**: `@dreamer/view` ^3.2.0, `@dreamer/test` ^1.2.6, React 19.3.1,
+  Preact ^11.3.0. View adapter batches updates and clears dropped keys.
+- **Removed**: `DefineStoreReturnType`, `StoreBuiltIn`, and the `StoreAsObject*`
+  return types.
+- **Fixed**: React and Preact `useStore` use `getState()` as the
+  `useSyncExternalStore` snapshot, so components re-render.
 
 Full history: [docs/en-US/CHANGELOG.md](./docs/en-US/CHANGELOG.md)
 
@@ -375,8 +373,9 @@ Full history: [docs/en-US/CHANGELOG.md](./docs/en-US/CHANGELOG.md)
 
 ## 📊 Test report
 
-- **Date**: 2026-03-22
-- **Total**: 31 tests (Deno), 28 (Bun), all passed, 100%
+- **Date**: 2026-12-29
+- **Total**: 56 cases, 0 failed on Deno, Bun, and Node. Deno reports 62
+  including cleanup. `src/` line, branch, and function coverage is 100%.
 - **Details**: [docs/en-US/TEST_REPORT.md](./docs/en-US/TEST_REPORT.md)
 
 ---

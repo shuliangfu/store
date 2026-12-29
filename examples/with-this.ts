@@ -21,14 +21,7 @@ const store = defineStore("counter-with-this", {
       this.name = name;
     },
   },
-}) as unknown as {
-  count: number;
-  name: string;
-  double: number;
-  setState: (v: unknown) => void;
-  increment: (step?: number) => void;
-  setName: (name: string) => void;
-};
+});
 
 // 直接读 state 与 getter
 console.log(store.count, store.double);

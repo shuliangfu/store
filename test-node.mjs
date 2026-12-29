@@ -19,7 +19,7 @@
  */
 import { readdirSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { join, resolve, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 process.env.CI = "true";
 

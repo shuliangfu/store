@@ -12,7 +12,12 @@
  * storeState.increment();  // 调用 action
  */
 
-import { createSignal, type Signal } from "@dreamer/view/reactivity";
+import {
+  batch,
+  createSignal,
+  onCleanup,
+  type Signal,
+} from "@dreamer/view/reactivity";
 import type { StoreSubscribe } from "./mod.ts";
 
 /** 带 subscribe 与 getState 的 store（defineStore 单对象形态） */
@@ -35,32 +40,42 @@ export function useStoreSignal<
 >(store: S): S {
   const state = store.getState();
   const stateKeys = Object.keys(state);
-  const signals: Record<string, FieldSignal> = {};
-  const lastValues: Record<string, unknown> = {};
+  const signals: Record<string, FieldSignal> = Object.create(null);
+  const lastValues: Record<string, unknown> = Object.create(null);
 
   for (const key of stateKeys) {
-    const sig = createSignal(state[key as keyof typeof state]);
-    signals[key] = sig;
-    lastValues[key] = state[key as keyof typeof state];
+    const initial = state[key as keyof typeof state];
+    signals[key] = createSignal(initial);
+    lastValues[key] = initial;
   }
 
-  store.subscribe(() => {
-    const newState = store.getState();
-    const keysToUpdate = Object.keys(newState);
-    for (const key of keysToUpdate) {
-      const newVal = newState[key as keyof typeof newState];
-      if (!(key in signals)) {
-        const sig = createSignal(newVal);
-        signals[key] = sig;
-        lastValues[key] = newVal;
-        continue;
+  const unsubscribe = store.subscribe(() => {
+    const newState = store.getState() as Record<string, unknown>;
+    batch(() => {
+      const seen = new Set<string>();
+      for (const key of Object.keys(newState)) {
+        seen.add(key);
+        const newVal = newState[key];
+        const existing = signals[key];
+        if (existing === undefined) {
+          signals[key] = createSignal(newVal);
+          lastValues[key] = newVal;
+          continue;
+        }
+        if (!Object.is(newVal, lastValues[key])) {
+          lastValues[key] = newVal;
+          existing.value = newVal;
+        }
       }
-      if (newVal !== lastValues[key]) {
-        lastValues[key] = newVal;
-        signals[key].value = newVal;
+      // setState 是整表替换。被丢掉的字段要写成 undefined，代理才能和 getState 一致。
+      for (const key of Object.keys(signals)) {
+        if (seen.has(key) || Object.is(lastValues[key], undefined)) continue;
+        lastValues[key] = undefined;
+        signals[key].value = undefined;
       }
-    }
+    });
   });
+  onCleanup(unsubscribe);
 
   return new Proxy(store, {
     get(target, prop: string) {

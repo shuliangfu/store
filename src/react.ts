@@ -1,7 +1,7 @@
 /**
  * React 响应式适配：useStore 让组件在 store 变更时重渲染，返回完整 store 可读 state 并调用 actions/getters
  *
- * 使用 useSyncExternalStore，兼容 React 18+。
+ * 使用 useSyncExternalStore。快照是 getState()。
  *
  * @example
  * import { useStore } from "@dreamer/store/react";
@@ -28,5 +28,8 @@ export type SubscribableStore<T> = {
 export function useStore<
   S extends object & SubscribableStore<Record<string, unknown>>,
 >(store: S): S {
-  return useSyncExternalStore(store.subscribe, () => store, () => store) as S;
+  // store 对象身份不变。快照必须是 getState()（setState 会换成新对象），
+  // 否则 useSyncExternalStore 的 Object.is 认为没变化，组件不会重渲染。
+  useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  return store;
 }

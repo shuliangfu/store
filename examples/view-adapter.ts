@@ -7,15 +7,8 @@
  * 运行：deno run -A examples/view-adapter.ts
  */
 
-import { defineStore, type DefineStoreReturnType } from "../src/mod.ts";
+import { defineStore } from "../src/mod.ts";
 import { useStoreSignal } from "../src/view.ts";
-
-/** 可选：一个对象写齐 state + getters + actions，内置方法自动带上（有 getter 时想更准可传第二泛型 state 键名） */
-type StoreType = DefineStoreReturnType<{
-  count: number;
-  double: number;
-  increment: (step?: number) => void;
-}>;
 
 const store = defineStore("counter-view", {
   state: { count: 0 },
@@ -31,8 +24,8 @@ const store = defineStore("counter-view", {
   },
 });
 
-// useStoreSignal 返回完整 store 形态：可读 state、可调 actions/getters（asObject 默认，断言为 StoreType 以通过类型检查）
-const storeState = useStoreSignal(store as StoreType);
+// useStoreSignal 返回与 store 相同的类型：可读 state，可调 actions，getter 是值
+const storeState = useStoreSignal(store);
 
 console.log("初始:", storeState.count, "double:", storeState.double);
 storeState.increment(2);

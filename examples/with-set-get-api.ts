@@ -12,13 +12,6 @@ type UserState = {
   loading: boolean;
   error: string | null;
 };
-type UserActions = {
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
-  updateUser: (
-    updates: Partial<{ id: string; name: string; email: string }>,
-  ) => void;
-};
 
 // 使用 defineStore(key, config)，asObject: false 得到 [get, set, actions]
 const result = defineStore("user-store-example", {
@@ -61,11 +54,7 @@ const result = defineStore("user-store-example", {
     },
   },
   asObject: false,
-}) as [
-  () => UserState,
-  (v: UserState | ((p: UserState) => UserState)) => void,
-  UserActions,
-];
+});
 const [get, set, actions] = result;
 
 // 使用示例

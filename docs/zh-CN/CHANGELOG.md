@@ -7,6 +7,40 @@
 
 ---
 
+## [2.0.0] - 2026-12-29
+
+### 新增
+
+- **store 类型从配置推断**：`defineStore` 从 `state`、getters、actions
+  读出类型。`useStore` 与 `useStoreSignal` 返回同一类型。
+- getter 的 `this` 是 state。action 的 `this` 是 state、`setState` 以及其它
+  action。`asObject: false` 时，元组里的 getter 函数和 action 参数同样推断。
+- 补了类型推断、注册表回退、persist 边界、View 字段增删，以及 React/Preact
+  重渲染测试。`linkedom` 只作开发依赖，给 Deno、Bun、Node 测试提供 DOM。 发布的
+  `src/` 不引用它。
+
+### 变更
+
+- **依赖**：`@dreamer/view` ^3.2.0、`@dreamer/test` ^1.2.6、`react` 与
+  `react-dom` 19.3.1、`preact` ^11.3.0、`tsx` ^4.23.16。`deno.json` 与
+  `package.json` 版本一致。
+- **View 适配**：字段更新放进 `batch`，用 `onCleanup` 取消订阅，用 `Object.is`
+  比较值，`setState` 丢掉的键写成 `undefined`。
+
+### 移除
+
+- 公开类型 `DefineStoreReturnType`、`StoreBuiltIn`、`StoreAsObjectStateOnly`、
+  `StoreAsObjectWithGetters`、`StoreAsObject`、
+  `StoreAsObjectWithGettersAndActions`。store 的类型由 `defineStore` 给出。
+
+### 修复
+
+- **React 与 Preact 的 `useStore`**：`useSyncExternalStore` 的快照改为
+  `getState()`。React 19 与 Preact 11 用 `Object.is` 比较快照。原先快照是 store
+  对象本身，身份不变，组件不会重渲染。
+
+---
+
 ## [1.1.0] - 2026-07-23
 
 ### 新增
@@ -27,8 +61,8 @@
 
 - **View 适配 API 迁移**：`@dreamer/view@2.x` 将 `createSignal`/`createEffect`/
   `Signal` 移至 `@dreamer/view/reactivity` 子路径，移除了旧的
-  `@dreamer/view/signal` 与 `@dreamer/view/effect` 子路径。`src/view.ts` 已更新为
-  从 `@dreamer/view/reactivity` 导入；`SignalRef` 类型更名为 `Signal`。
+  `@dreamer/view/signal` 与 `@dreamer/view/effect` 子路径。`src/view.ts`
+  已更新为 从 `@dreamer/view/reactivity` 导入；`SignalRef` 类型更名为 `Signal`。
 - `deno.json` 与 `package.json` 依赖版本同步（均使用 `^` 范围）。
 
 ### 说明

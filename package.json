@@ -1,6 +1,6 @@
 {
   "name": "@dreamer/store",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Store utilities for Deno/Bun/Node.js.",
   "type": "module",
   "license": "Apache-2.0",
@@ -16,14 +16,15 @@
     "check": "deno check src/mod.ts"
   },
   "dependencies": {
-    "@dreamer/view": "npm:@jsr/dreamer__view@^2.2.0",
-    "preact": "^10.29.2",
-    "react": "npm:react@19.2.4",
-    "react-dom": "npm:react-dom@19.2.4"
+    "@dreamer/view": "npm:@jsr/dreamer__view@^3.2.0",
+    "preact": "^11.3.0",
+    "react": "npm:react@19.3.1",
+    "react-dom": "npm:react-dom@19.3.1"
   },
   "devDependencies": {
-    "@dreamer/test": "npm:@jsr/dreamer__test@^1.2.3",
-    "tsx": "^4.19.0"
+    "@dreamer/test": "npm:@jsr/dreamer__test@^1.2.6",
+    "linkedom": "^0.18.12",
+    "tsx": "^4.23.16"
   },
   "engines": {
     "node": ">=22",

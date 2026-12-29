@@ -28,5 +28,8 @@ export type SubscribableStore<T> = {
 export function useStore<
   S extends object & SubscribableStore<Record<string, unknown>>,
 >(store: S): S {
-  return useSyncExternalStore(store.subscribe, () => store) as S;
+  // 与 React 适配相同：快照用 getState()。Preact 11 的 useSyncExternalStore
+  // 同样用 Object.is 比较，传入稳定的 store 对象不会触发重渲染。
+  useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  return store;
 }

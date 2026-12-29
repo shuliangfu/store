@@ -7,7 +7,9 @@ import { defineStore } from "../src/mod.ts";
 import { useStore } from "../src/react.ts";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { act } from "react";
+import { ensureDom } from "./dom.ts";
 
 const key = "test-react-" + Math.random().toString(36).slice(2);
 
@@ -66,10 +68,8 @@ describe("useStore (react adapter)", () => {
     expect(snapshot.value).toBe("b");
   });
 
-  it("useStore(store) 返回完整 store，可读 state 并调用 actions", () => {
-    if (typeof globalThis.document === "undefined") {
-      return; // 无 DOM 时跳过
-    }
+  it("useStore(store) 返回完整 store，state 变更后组件重渲染", async () => {
+    await ensureDom();
     type StoreWithInc = {
       n: number;
       setState: (v: unknown) => void;
@@ -92,17 +92,113 @@ describe("useStore (react adapter)", () => {
     }
     const div = globalThis.document.createElement("div");
     const root = createRoot(div);
-    act(() => {
+    await act(() => {
       root.render(createElement(Comp));
     });
     expect(result).toBe(store);
     expect(result).not.toBeNull();
     const s = result as unknown as StoreWithInc;
     expect(s.n).toBe(0);
-    act(() => {
+    expect(div.textContent).toBe("0");
+    await act(() => {
       s.inc();
     });
     expect(s.n).toBe(1);
-    root.unmount();
+    expect(div.textContent).toBe("1");
+    await act(() => {
+      root.unmount();
+    });
+  });
+
+  it("组件外 setState、直接赋值和 getter 都会重渲染", async () => {
+    await ensureDom();
+    const store = defineStore(key + "-external", {
+      state: { count: 2 },
+      getters: {
+        double() {
+          return this.count * 2;
+        },
+      },
+    }) as {
+      count: number;
+      double: number;
+      setState: (v: { count: number }) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { count: number };
+    };
+    function Comp() {
+      const s = useStore(store);
+      return createElement("span", null, `${s.count}:${s.double}`);
+    }
+    const div = globalThis.document.createElement("div");
+    const root = createRoot(div);
+    await act(() => {
+      root.render(createElement(Comp));
+    });
+    expect(div.textContent).toBe("2:4");
+    await act(() => {
+      store.setState({ count: 3 });
+    });
+    expect(div.textContent).toBe("3:6");
+    await act(() => {
+      store.count = 5;
+    });
+    expect(div.textContent).toBe("5:10");
+    await act(() => {
+      root.unmount();
+    });
+    store.setState({ count: 8 });
+    expect(store.count).toBe(8);
+    expect(div.textContent).toBe("");
+  });
+
+  it("同一个 store 的两个组件一起重渲染", async () => {
+    await ensureDom();
+    const store = defineStore(key + "-two", {
+      state: { n: 1 },
+    }) as {
+      n: number;
+      setState: (v: { n: number }) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { n: number };
+    };
+    function Comp() {
+      const s = useStore(store);
+      return createElement("span", null, String(s.n));
+    }
+    const a = globalThis.document.createElement("div");
+    const b = globalThis.document.createElement("div");
+    const rootA = createRoot(a);
+    const rootB = createRoot(b);
+    await act(() => {
+      rootA.render(createElement(Comp));
+      rootB.render(createElement(Comp));
+    });
+    expect(a.textContent).toBe("1");
+    expect(b.textContent).toBe("1");
+    await act(() => {
+      store.setState({ n: 4 });
+    });
+    expect(a.textContent).toBe("4");
+    expect(b.textContent).toBe("4");
+    await act(() => {
+      rootA.unmount();
+      rootB.unmount();
+    });
+  });
+
+  it("服务端渲染读到当前 state", () => {
+    const store = defineStore(key + "-ssr", {
+      state: { n: 4 },
+    }) as {
+      n: number;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { n: number };
+    };
+    function Comp() {
+      const s = useStore(store);
+      return createElement("span", null, String(s.n));
+    }
+    expect(renderToString(createElement(Comp))).toContain(">4<");
   });
 });

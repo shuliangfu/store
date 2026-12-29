@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.0.0] - 2026-12-29
+
+### Added
+
+- **Inferred store type**: `defineStore` reads `state`, getters, and actions
+  from the config object. `useStore` and `useStoreSignal` return that same type.
+- Getter `this` is the state object. Action `this` is the state plus `setState`
+  and the other actions. With `asObject: false`, tuple getter functions and
+  action parameters are inferred the same way.
+- Tests for inference, registry fallbacks, persist edges, View field add/remove,
+  and React/Preact re-renders. `linkedom` is a devDependency used only to give
+  Deno, Bun, and Node tests a DOM. Published `src/` does not import it.
+
+### Changed
+
+- **Dependencies**: `@dreamer/view` ^3.2.0, `@dreamer/test` ^1.2.6, `react` and
+  `react-dom` 19.3.1, `preact` ^11.3.0, `tsx` ^4.23.16. `deno.json` and
+  `package.json` use the same versions.
+- **View adapter**: field updates run inside `batch`, the subscription is
+  removed with `onCleanup`, values are compared with `Object.is`, and keys
+  dropped by `setState` become `undefined`.
+
+### Removed
+
+- Public types `DefineStoreReturnType`, `StoreBuiltIn`,
+  `StoreAsObjectStateOnly`, `StoreAsObjectWithGetters`, `StoreAsObject`, and
+  `StoreAsObjectWithGettersAndActions`. The store type comes from `defineStore`.
+
+### Fixed
+
+- **React and Preact `useStore`**: the `useSyncExternalStore` snapshot is
+  `getState()`. React 19 and Preact 11 compare snapshots with `Object.is`. The
+  previous snapshot was the store object, whose identity never changed, so
+  components did not re-render.
+
+---
+
 ## [1.1.0] - 2026-07-23
 
 ### Added
@@ -14,11 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Node.js 22+ compatibility**: Full support for Node.js 22+ alongside Deno and
   Bun. `@dreamer/view` upgraded to ^2.2.0 (Node-compatible), `@dreamer/test` to
   ^1.2.3.
-- **Node.js test infrastructure**: `test-node.mjs` runner (main-process execution,
-  no fork/IPC), `tsconfig.json` (Bundler module resolution), `test:node` script
-  in deno.json and package.json.
-- **9-job CI matrix**: 3 Deno v2.9 + 3 Bun + 3 Node 22 (Linux/macOS/Windows).
-  No Chromium, no external services — all 4 test files are pure unit tests.
+- **Node.js test infrastructure**: `test-node.mjs` runner (main-process
+  execution, no fork/IPC), `tsconfig.json` (Bundler module resolution),
+  `test:node` script in deno.json and package.json.
+- **9-job CI matrix**: 3 Deno v2.9 + 3 Bun + 3 Node 22 (Linux/macOS/Windows). No
+  Chromium, no external services — all 4 test files are pure unit tests.
 - `engines.node: ">=22"` and `engines.bun: ">=1.3"` in package.json.
 - `nodeModulesDir: "auto"` and `minimumDependencyAge: "0"` in deno.json for JSR
   dependency resolution.

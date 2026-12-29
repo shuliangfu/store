@@ -73,7 +73,7 @@ describe("defineStore", () => {
       (v: unknown) => void,
       { increment: (step?: number) => void },
     ];
-    const [get, set, actions] = result;
+    const [get, , actions] = result;
 
     expect(get().count).toBe(0);
     actions.increment();
@@ -102,7 +102,7 @@ describe("defineStore", () => {
       { double: () => number },
       { increment: () => void },
     ];
-    const [get, set, getters, actions] = result;
+    const [get, , getters, actions] = result;
 
     expect(get().count).toBe(1);
     expect(getters.double()).toBe(2);
@@ -324,6 +324,188 @@ describe("defineStore 边界", () => {
     expect(get().count).toBe(10);
   });
 
+  it("asObject 只有 getters 时可读派生值，setState 后重算", () => {
+    const store = defineStore(key + "-getters-only", {
+      state: { count: 2 },
+      getters: {
+        double() {
+          return this.count * 2;
+        },
+      },
+    }) as {
+      count: number;
+      double: number;
+      setState: (v: { count: number }) => void;
+    };
+    expect(store.double).toBe(4);
+    store.setState({ count: 3 });
+    expect(store.double).toBe(6);
+  });
+
+  it("非函数的 getter / action 会被跳过", () => {
+    const store = defineStore(key + "-non-fn", {
+      state: { count: 1 },
+      getters: {
+        bad: 1 as unknown as (this: { count: number }) => number,
+        double() {
+          return this.count * 2;
+        },
+      },
+      actions: {
+        bad: 1 as unknown as (this: { count: number }) => void,
+        inc() {
+          this.count += 1;
+        },
+      },
+    }) as unknown as {
+      count: number;
+      double: number;
+      bad: unknown;
+      inc: () => void;
+    };
+    expect(store.double).toBe(2);
+    expect(store.bad).toBeUndefined();
+    store.inc();
+    expect(store.count).toBe(2);
+  });
+
+  it("单对象上直接赋值会合并该字段，写内置方法、getter、action 会被忽略", () => {
+    const store = defineStore(key + "-assign", {
+      state: { count: 1, name: "a" },
+      getters: {
+        double() {
+          return this.count * 2;
+        },
+      },
+      actions: {
+        inc() {
+          this.count += 1;
+        },
+      },
+    }) as {
+      count: number;
+      name: string;
+      double: number;
+      setState: (v: unknown) => void;
+      subscribe: (fn: () => void) => () => void;
+      getState: () => { count: number; name: string };
+      inc: () => void;
+    };
+    store.count = 4;
+    expect(store.count).toBe(4);
+    expect(store.name).toBe("a");
+    expect(store.double).toBe(8);
+    const setState = store.setState;
+    const subscribe = store.subscribe;
+    const getState = store.getState;
+    const inc = store.inc;
+    store.setState = () => {};
+    store.subscribe = () => () => {};
+    store.getState = () => ({ count: 0, name: "" });
+    store.inc = () => {};
+    store.double = 0;
+    expect(store.setState).toBe(setState);
+    expect(store.subscribe).toBe(subscribe);
+    expect(store.getState).toBe(getState);
+    expect(store.inc).toBe(inc);
+    expect(store.count).toBe(4);
+    const sym = Symbol("extra");
+    (store as unknown as Record<symbol, number>)[sym] = 7;
+    expect(
+      (store.getState() as
+        & { count: number; name: string }
+        & Record<
+          symbol,
+          number
+        >)[sym],
+    ).toBe(7);
+    store.inc();
+    expect(store.count).toBe(5);
+  });
+
+  it("action 里给 setState 或其它 action 赋值不会改掉方法", () => {
+    const result = defineStore(key + "-assign-action", {
+      state: { count: 1 },
+      actions: {
+        seal() {
+          this.setState = () => {};
+          this.seal = () => {};
+        },
+        add() {
+          this.count += 1;
+        },
+      },
+      asObject: false,
+    }) as [
+      () => { count: number },
+      (v: unknown) => void,
+      { seal: () => void; add: () => void },
+    ];
+    const [get, , actions] = result;
+    actions.seal();
+    actions.add();
+    expect(get().count).toBe(2);
+  });
+
+  it("取消订阅后不再收到通知，其它监听仍然收到", () => {
+    const store = defineStore(key + "-unsub", {
+      state: { count: 0 },
+    }) as {
+      setState: (v: { count: number }) => void;
+      subscribe: (fn: () => void) => () => void;
+    };
+    let a = 0;
+    let b = 0;
+    const off = store.subscribe(() => {
+      a++;
+    });
+    store.subscribe(() => {
+      b++;
+    });
+    store.setState({ count: 1 });
+    expect(a).toBe(1);
+    expect(b).toBe(1);
+    off();
+    store.setState({ count: 2 });
+    expect(a).toBe(1);
+    expect(b).toBe(2);
+  });
+
+  it("同一 key 的单对象是同一实例，第二次初始 state 被忽略", () => {
+    const k = key + "-same-obj";
+    const first = defineStore(k, { state: { count: 1 } }) as {
+      count: number;
+    };
+    const second = defineStore(k, { state: { count: 99 } }) as {
+      count: number;
+    };
+    expect(second).toBe(first);
+    expect(second.count).toBe(1);
+  });
+
+  it("getState 在 setState 之前保持同一引用", () => {
+    const store = defineStore(key + "-identity", {
+      state: { count: 1 },
+    }) as {
+      setState: (v: { count: number }) => void;
+      getState: () => { count: number };
+    };
+    const first = store.getState();
+    expect(store.getState()).toBe(first);
+    store.setState({ count: 2 });
+    expect(store.getState()).not.toBe(first);
+    expect(store.getState().count).toBe(2);
+  });
+
+  it("初始 state 是浅拷贝，之后改入参不影响 store", () => {
+    const init = { count: 1 };
+    const store = defineStore(key + "-copy", { state: init }) as {
+      count: number;
+    };
+    init.count = 9;
+    expect(store.count).toBe(1);
+  });
+
   it("persist 时 storage.setItem 抛错不崩溃，state 仍更新", () => {
     const k = key + "-setitem-throw";
     const badStorage: import("../src/mod.ts").StorageLike = {
@@ -343,5 +525,155 @@ describe("defineStore 边界", () => {
     const [get, set] = result;
     set({ count: 7 });
     expect(get().count).toBe(7);
+  });
+});
+
+describe("defineStore persist 细节", () => {
+  it("自定义 serialize / deserialize，并跳过反序列化结果里的 undefined", () => {
+    const mem: Record<string, string> = {};
+    const storage: import("../src/mod.ts").StorageLike = {
+      getItem(k) {
+        return mem[k] ?? null;
+      },
+      setItem(k, v) {
+        mem[k] = v;
+      },
+    };
+    const k = "persist-custom-" + Math.random().toString(36).slice(2);
+    mem[k] = "7|kept";
+    const result = defineStore(k, {
+      state: { count: 0, name: "init" },
+      persist: {
+        storage,
+        serialize: (state) => `${state.count}|${state.name}`,
+        deserialize: (raw) => {
+          const [count, name] = raw.split("|");
+          return {
+            count: Number(count),
+            name,
+            skipped: undefined,
+          } as { count: number; name: string };
+        },
+      },
+      asObject: false,
+    }) as [
+      () => { count: number; name: string },
+      (v: { count: number; name: string }) => void,
+    ];
+    const [get, set] = result;
+    expect(get()).toEqual({ count: 7, name: "kept" });
+    set({ count: 8, name: "next" });
+    expect(mem[k]).toBe("8|next");
+  });
+
+  it("storage 为空字符串、非对象或 null 时保留初始 state", () => {
+    const cases = ["", "null", "42", '"x"'];
+    for (const raw of cases) {
+      const k = "persist-skip-" + raw + Math.random().toString(36).slice(2);
+      const result = defineStore(k, {
+        state: { count: 5, name: "a" },
+        persist: {
+          storage: {
+            getItem: () => raw,
+            setItem: () => {},
+          },
+        },
+        asObject: false,
+      }) as [() => { count: number; name: string }, (v: unknown) => void];
+      expect(result[0]()).toEqual({ count: 5, name: "a" });
+    }
+  });
+
+  it("不传 storage 时使用 globalThis.localStorage", () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const k = "persist-local-" + Math.random().toString(36).slice(2);
+    const mem: Record<string, string> = {
+      [k]: JSON.stringify({ count: 4, name: "old" }),
+    };
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (key: string) => mem[key] ?? null,
+        setItem: (key: string, value: string) => {
+          mem[key] = value;
+        },
+      },
+    });
+    try {
+      const store = defineStore(k, {
+        state: { count: 0, name: "init" },
+        persist: {},
+      }) as {
+        count: number;
+        name: string;
+        setState: (v: { count: number; name: string }) => void;
+      };
+      expect(store.count).toBe(4);
+      expect(store.name).toBe("old");
+      store.setState({ count: 6, name: "new" });
+      expect(mem[k]).toBe(JSON.stringify({ count: 6, name: "new" }));
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
+  it("没有 localStorage 时 persist 只改内存，不抛错", () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+    const k = "persist-nostorage-" + Math.random().toString(36).slice(2);
+    try {
+      const result = defineStore(k, {
+        state: { count: 1 },
+        persist: {},
+        asObject: false,
+      }) as [() => { count: number }, (v: { count: number }) => void];
+      const [get, set] = result;
+      expect(get().count).toBe(1);
+      set({ count: 2 });
+      expect(get().count).toBe(2);
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+    }
+  });
+});
+
+describe("defineStore 注册表", () => {
+  it("WeakRef 已回收时同一 key 会新建 store", () => {
+    const k = "registry-dead-" + Math.random().toString(36).slice(2);
+    const map = (globalThis as unknown as Record<symbol, Map<string, unknown>>)[
+      Symbol.for("dreamer.store.registry")
+    ];
+    map.set(k, { ref: { deref: () => undefined } });
+    const store = defineStore(k, { state: { n: 3 } }) as { n: number };
+    expect(store.n).toBe(3);
+    expect(map.get(k)).not.toEqual({ ref: { deref: () => undefined } });
+  });
+
+  it("注册表里的强引用条目会原样返回", () => {
+    const k = "registry-strong-" + Math.random().toString(36).slice(2);
+    const existing = { n: 8, marker: true };
+    const map = (globalThis as unknown as Record<symbol, Map<string, unknown>>)[
+      Symbol.for("dreamer.store.registry")
+    ];
+    map.set(k, existing);
+    const store = defineStore(k, { state: { n: 1 } });
+    expect(store).toBe(existing);
+  });
+
+  it("没有 FinalizationRegistry 时用强引用登记，同一 key 仍是同一实例", () => {
+    const saved = globalThis.FinalizationRegistry;
+    globalThis.FinalizationRegistry =
+      undefined as unknown as typeof FinalizationRegistry;
+    const k = "registry-nofin-" + Math.random().toString(36).slice(2);
+    try {
+      const first = defineStore(k, { state: { n: 1 } }) as { n: number };
+      const second = defineStore(k, { state: { n: 9 } }) as { n: number };
+      expect(second).toBe(first);
+      expect(second.n).toBe(1);
+    } finally {
+      globalThis.FinalizationRegistry = saved;
+    }
   });
 });

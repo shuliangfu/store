@@ -1,7 +1,7 @@
 # @dreamer/store
 
-> 与 @dreamer/view store 相同风格的客户端状态管理库（Deno / Bun / Node.js 22+）：
-> 按 key 的全局 store、getters、actions，以及可选的持久化。
+> 与 @dreamer/view store 相同风格的客户端状态管理库（Deno / Bun / Node.js
+> 22+）： 按 key 的全局 store、getters、actions，以及可选的持久化。
 
 [![JSR](https://jsr.io/badges/@dreamer/store)](https://jsr.io/@dreamer/store)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](../../LICENSE)
@@ -48,20 +48,20 @@ npx jsr add @dreamer/store
 **框架适配**（可选）：按所用 UI 框架选择子路径，使 store 能触发重渲染或 effect。
 
 - View：`jsr:@dreamer/store/view` → `useStoreSignal`
-- React：`jsr:@dreamer/store/react` → `useStore`（需 React 18+）
-- Preact：`jsr:@dreamer/store/preact` → `useStore`（需带 compat 的 Preact）
+- React：`jsr:@dreamer/store/react` → `useStore`
+- Preact：`jsr:@dreamer/store/preact` → `useStore`（`preact/compat`）
 
 ---
 
-## 🌍 环境兼容性
+## 🌍 运行环境
 
-| 环境          | 版本   | 支持                                              |
-| ------------- | ------ | ------------------------------------------------- |
-| **Deno**      | 2.6+   | ✅                                                |
-| **Bun**       | 1.3+   | ✅                                                |
-| **Node.js**   | 22+    | ✅                                                |
-| 服务端        | -      | ❌（仅客户端；persist 在可用时使用 localStorage） |
-| 浏览器        | -      | ✅                                                |
+| 环境        | 版本 | 支持                                              |
+| ----------- | ---- | ------------------------------------------------- |
+| **Deno**    | 2.6+ | ✅                                                |
+| **Bun**     | 1.3+ | ✅                                                |
+| **Node.js** | 22+  | ✅                                                |
+| 服务端      | -    | ❌（仅客户端；persist 在可用时使用 localStorage） |
+| 浏览器      | -    | ✅                                                |
 
 ---
 
@@ -78,11 +78,8 @@ npx jsr add @dreamer/store
     localStorage）、`serialize` / `deserialize`
   - 初始化时恢复；每次 set 时保存
 - **TypeScript**
-  - state、getters、actions 及返回形态的完整类型
-  - **StoreBuiltIn\<T\>**：内置 setState、subscribe、getState（可与 StoreType
-    交叉）
-  - **DefineStoreReturnType\<T, K?\>**：单对象 store 类型；T 为 state +
-    getters + actions，可选 K 为 state 键名（省略则按非函数键推断）
+  - `defineStore` 从配置推断 state 字段、getter 值和 action 参数。`useStore` 与
+    `useStoreSignal` 返回同一类型
 - **框架适配**
   - **View**：`useStoreSignal(store)` — 返回响应式 state 对象；在 `createEffect`
     中读 `state.xxx` 即可响应。
@@ -211,7 +208,7 @@ effect。
 ```typescript
 import { defineStore } from "jsr:@dreamer/store";
 import { useStoreSignal } from "jsr:@dreamer/store/view";
-import { createEffect } from "@dreamer/view/effect";
+import { createEffect } from "@dreamer/view/reactivity";
 
 const store = defineStore("counter", {
   state: { count: 0 },
@@ -235,8 +232,8 @@ createEffect(() => {
 
 ### React — `@dreamer/store/react`
 
-**useStore(store)** 返回当前 state，并在 store 变更时触发组件重渲染（内部使用
-`useSyncExternalStore`）。需 React 18+。
+**useStore(store)** 返回 store，并在 state 变更时重渲染。传给
+`useSyncExternalStore` 的快照是 `getState()`。React 19 用 `Object.is` 比较快照。
 
 ```typescript
 import { defineStore } from "jsr:@dreamer/store";
@@ -262,9 +259,9 @@ function Counter() {
 }
 ```
 
-| 导出              | 说明                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `useStore(store)` | 返回 `store.getState()`，并在 store 通知时触发重渲染的 hook。 |
+| 导出              | 说明                                                  |
+| ----------------- | ----------------------------------------------------- |
+| `useStore(store)` | 返回 store，state 变更时重渲染。快照是 `getState()`。 |
 
 ### Preact — `@dreamer/store/preact`
 
@@ -295,9 +292,9 @@ function Counter() {
 }
 ```
 
-| 导出              | 说明                                                             |
-| ----------------- | ---------------------------------------------------------------- |
-| `useStore(store)` | 与 React 相同：返回当前 state，store 变更时重渲染（仅 Preact）。 |
+| 导出              | 说明                                            |
+| ----------------- | ----------------------------------------------- |
+| `useStore(store)` | 与 React 相同：返回 store，state 变更时重渲染。 |
 
 ---
 
@@ -343,19 +340,21 @@ function Counter() {
 - `CreateStoreConfig<T, G, A>` — `defineStore` 的 config 类型。
 - `StoreActionContextBase<T>`、`StoreActionContext<T, A>`、`StoreGetters<T>`、`StoreActions<T, A>`
   — 用于 getters/actions 类型标注。
-- `StoreBuiltIn<T>` — setState、subscribe、getState（与 StoreType 交叉时使用）。
-- `DefineStoreReturnType<T, K?>` — 简洁 store
-  类型：`DefineStoreReturnType<{ count: number; double: number; increment: () => void }>`；可选第二泛型为
-  state 键名。
 
 ---
 
 ## 📋 变更日志
 
-### [1.0.4] - 2026-03-22
+### [2.0.0] - 2026-12-29
 
-- **修复**：View 适配 `useStoreSignal` 与 **@dreamer/view@1.3+** 的
-  **`SignalRef`** （**`.value`**）对齐。**变更**：**@dreamer/view** **^1.3.4**。
+- **新增**：`defineStore` 推断 state、getter 值和 action 参数。`useStore` 与
+  `useStoreSignal` 保持该类型。
+- **变更**：`@dreamer/view` ^3.2.0、`@dreamer/test` ^1.2.6、React 19.3.1、
+  Preact ^11.3.0。View 适配批量更新，并清掉被替换掉的字段。
+- **移除**：`DefineStoreReturnType`、`StoreBuiltIn`，以及 `StoreAsObject*`
+  返回类型。
+- **修复**：React 与 Preact 的 `useStore` 用 `getState()` 作为
+  `useSyncExternalStore` 快照，组件会重渲染。
 
 完整历史：[CHANGELOG.md](./CHANGELOG.md)
 
@@ -363,8 +362,9 @@ function Counter() {
 
 ## 📊 测试报告
 
-- **日期**：2026-03-22
-- **总计**：31 个测试（Deno），28（Bun），全部通过，100%
+- **日期**：2026-12-29
+- **总计**：56 个用例，Deno、Bun、Node 均为 0 失败。Deno 连清理共 62。`src/`
+  行、分支、函数覆盖率 100%。
 - **详情**：[TEST_REPORT.md](./TEST_REPORT.md)
 
 ---

@@ -5,9 +5,9 @@
 ## 📊 测试概览
 
 - **包**：`@dreamer/store`
-- **版本**：**1.1.0**（与 `deno.json`/`package.json` 对齐）
-- **测试框架**：@dreamer/test@^1.2.3
-- **报告日期**：**2026-07-23**
+- **版本**：**2.0.0**（与 `deno.json`/`package.json` 对齐）
+- **测试框架**：@dreamer/test@^1.2.6
+- **报告日期**：**2026-12-29**
 - **测试环境**：Deno 2.9+ / Bun 1.3+ / Node.js 22+
 
 ---
@@ -33,32 +33,39 @@ npm run test:node
 
 ## 📈 测试结果
 
-### 运行时兼容性
+### 运行时
 
-| 运行时   | 版本   | 通过    | 失败  | 文件数 | 耗时    |
-| -------- | ------ | ------- | ----- | ------ | ------- |
-| Deno     | 2.9+   | **31**  | **0** | 4      | ~0.2s   |
-| Bun      | 1.3+   | **27**  | **0** | 4      | ~0.06s  |
-| Node.js  | 22+    | **4/4** | **0** | 4      | ~5s     |
+| 运行时  | 版本 | 通过   | 失败  | 文件数 | 耗时   |
+| ------- | ---- | ------ | ----- | ------ | ------ |
+| Deno    | 2.9+ | **62** | **0** | 6      | ~0.7s  |
+| Bun     | 1.3+ | **56** | **0** | 6      | ~0.14s |
+| Node.js | 22+  | **56** | **0** | 6      | ~0.3s  |
 
-> 4 个测试文件均为纯单元测试——无浏览器测试、无外部服务、无需排除项。
-> Deno/Bun 计数因运行器统计口径不同而异（框架清理用例按文件计一次），
-> 以 **0 失败** 为不变量。
+> 6 个文件、56 个用例。Deno 每个文件还会跑一步 `@dreamer/test` 清理，所以合计
+> 62。Bun 与 Node 计 56 个用例。无浏览器测试、无外部服务。三个运行时都是 **0
+> 失败**。
+>
+> 本次 `deno coverage`：`src/mod.ts`、`src/view.ts`、`src/react.ts`、
+> `src/preact.ts` 的行、分支、函数覆盖率都是 100%。
 
 ### 测试文件统计
 
-| #  | 测试文件         | 测试数 | 状态        | 说明                                                                    |
-| -- | ---------------- | ------ | ----------- | ----------------------------------------------------------------------- |
-| 1  | `mod.test.ts`    | 17     | ✅ 全部通过 | defineStore、persist、边界；store 的 subscribe/getState                 |
-| 2  | `view.test.ts`   | 5      | ✅ 全部通过 | useStoreSignal：Signal、按字段 effect、setState、完整 store 形态        |
-| 3  | `react.test.ts`  | 5      | ✅ 全部通过 | useStore 契约 + useStore(store) 返回完整 store，可读 state 并调 actions |
-| 4  | `preact.test.ts` | 4      | ✅ 全部通过 | useStore 契约 + useStore(store) 返回完整 store，可读 state 并调 actions |
+下表是用例数。Deno 每个文件还会多计 1 条清理。
+
+| # | 测试文件         | 用例 | 状态        | 说明                                                 |
+| - | ---------------- | ---- | ----------- | ---------------------------------------------------- |
+| 1 | `mod.test.ts`    | 31   | ✅ 全部通过 | defineStore、persist、注册表、subscribe/getState     |
+| 2 | `view.test.ts`   | 10   | ✅ 全部通过 | useStoreSignal：按字段 signal、丢字段、NaN、取消订阅 |
+| 3 | `react.test.ts`  | 7    | ✅ 全部通过 | useStore 在 setState、赋值、getter 后重渲染；SSR     |
+| 4 | `preact.test.ts` | 5    | ✅ 全部通过 | useStore 在 setState、赋值、getter 后重渲染          |
+| 5 | `infer.test.ts`  | 2    | ✅ 全部通过 | defineStore 推断单对象和元组，不用类型断言           |
+| 6 | `dom.test.ts`    | 1    | ✅ 全部通过 | ensureDom 早退，以及不可写全局赋值失败               |
 
 ---
 
 ## 功能测试详情
 
-### 1. defineStore (mod.test.ts) - 9 个测试
+### 1. defineStore 核心用例
 
 | 测试场景                                                                                       | 状态 |
 | ---------------------------------------------------------------------------------------------- | ---- |
@@ -80,7 +87,7 @@ npm run test:node
 - ✅ action 上下文 Proxy 支持直接赋值（this.xxx = value）与 setState
 - ✅ 同一 key 返回同一 store 实例（全局注册表）
 
-### 2. defineStore persist (mod.test.ts) - 3 个测试
+### 2. defineStore persist
 
 | 测试场景                                                 | 状态 |
 | -------------------------------------------------------- | ---- |
@@ -94,7 +101,7 @@ npm run test:node
 - ✅ 可选 persist.storage（默认在可用时使用 localStorage）
 - ✅ 初始化时恢复、set 时保存
 
-### 3. defineStore 边界 (mod.test.ts) - 4 个测试
+### 3. defineStore 边界
 
 | 测试场景                                                    | 状态 |
 | ----------------------------------------------------------- | ---- |
@@ -108,7 +115,7 @@ npm run test:node
 - ✅ 空 state 与连续更新行为正确
 - ✅ persist 异常（getItem/setItem 抛错）被捕获，状态保持一致
 
-### 4. View 适配 (view.test.ts) - 5 个测试
+### 4. View 适配
 
 | 测试场景                                                            | 状态 |
 | ------------------------------------------------------------------- | ---- |
@@ -120,9 +127,9 @@ npm run test:node
 **实现要点**：
 
 - ✅ useStoreSignal(store) 订阅 store 并返回代理：state 键使用 **@dreamer/view**
-  **SignalRef**（**`.value`**），actions/getters/setState 透传至 store。
+  **Signal**（**`.value`**），actions/getters/setState 透传至 store。
 
-### 5. React 适配 (react.test.ts) - 5 个测试
+### 5. React 适配
 
 | 测试场景                                                                | 状态 |
 | ----------------------------------------------------------------------- | ---- |
@@ -136,7 +143,7 @@ npm run test:node
 - ✅ defineStore 单对象 store 满足 useStore 契约；useStore(store) 返回 store
   自身，可读 state 并调 actions。
 
-### 6. Preact 适配 (preact.test.ts) - 4 个测试
+### 6. Preact 适配
 
 | 测试场景                                                   | 状态 |
 | ---------------------------------------------------------- | ---- |
@@ -152,24 +159,24 @@ npm run test:node
 
 ### API 覆盖
 
-| API / 行为                                        | 覆盖情况                                                  |
-| ------------------------------------------------- | --------------------------------------------------------- |
-| defineStore(key, { state })                       | ✅ 元组与单对象返回                                       |
-| defineStore 带 getters                            | ✅ [get, set, getters] 与单对象                           |
-| defineStore 带 actions                            | ✅ [get, set, actions] 与单对象；setState 与直接 this.xxx |
-| defineStore 带 getters + actions                  | ✅ 元组与单对象                                           |
-| 同一 key 单例                                     | ✅ 返回同一实例                                           |
-| subscribe / getState（响应式）                    | ✅ setState 时通知；getState() 快照                       |
-| persist（key、storage、恢复、保存）               | ✅ 恢复、保存、默认 key                                   |
-| set(value) 与 set(fn)                             | ✅ 两种形式均测试                                         |
-| StoreBuiltIn\<T\>、DefineStoreReturnType\<T, K?\> | ✅ 类型辅助，可选 state 键参，简洁 StoreType 写法         |
+| API / 行为                          | 覆盖情况                                                  |
+| ----------------------------------- | --------------------------------------------------------- |
+| defineStore(key, { state })         | ✅ 元组与单对象返回                                       |
+| defineStore 带 getters              | ✅ [get, set, getters] 与单对象                           |
+| defineStore 带 actions              | ✅ [get, set, actions] 与单对象；setState 与直接 this.xxx |
+| defineStore 带 getters + actions    | ✅ 元组与单对象                                           |
+| 同一 key 单例                       | ✅ 返回同一实例                                           |
+| subscribe / getState（响应式）      | ✅ setState 时通知；getState() 快照                       |
+| persist（key、storage、恢复、保存） | ✅ 恢复、保存、默认 key                                   |
+| set(value) 与 set(fn)               | ✅ 两种形式均测试                                         |
+| defineStore 返回类型推断            | ✅ 单对象与元组；useStoreSignal 保持该类型                |
 
 ### 适配器覆盖
 
-| 适配器         | 覆盖情况                                                                 |
-| -------------- | ------------------------------------------------------------------------ |
-| View           | ✅ useStoreSignal：SignalRef 按字段、细粒度 effect、setState、完整 store |
-| React / Preact | ✅ subscribe、getState；useStore(store) 返回完整 store，state + actions  |
+| 适配器         | 覆盖情况                                                        |
+| -------------- | --------------------------------------------------------------- |
+| View           | ✅ useStoreSignal：Signal 按字段、batch、丢字段、NaN、onCleanup |
+| React / Preact | ✅ getState 快照；外部 setState、赋值和 getter 都会让视图重渲染 |
 
 ## 优点
 
@@ -178,18 +185,16 @@ npm run test:node
 3. ✅ **与 view 一致的 actions**：直接赋值（this.xxx = value）与 setState
 4. ✅ **全局单例**：同一 key 返回同一实例
 5. ✅ **持久化**：可选 key/storage，初始化恢复、set 时保存；异常被处理
-6. ✅ **类型辅助**：StoreBuiltIn\<T\>、DefineStoreReturnType\<T, K?\> 支持简洁
-   StoreType 定义
-7. ✅ **适配器测试**：view(4)、react(5)、preact(4) 覆盖响应式契约与完整 store
-   返回
-8. ✅ **100% 通过率**：30 个测试（Deno），27（Bun），0 失败
+6. ✅ **类型**：`defineStore` 从配置推断 store
+7. ✅ **适配器测试**：view(10)、react(7)、preact(5) 覆盖重渲染和完整 store
+8. ✅ **100% 通过率**：56 个用例，Deno、Bun、Node 均为 0 失败。库 `src/`
+   行、分支、函数覆盖率 100%
 
 ## 结论
 
-@dreamer/store 已通过全部 31 个测试（Deno），通过率
-100%。defineStore（元组与单对象形态）、persist
-行为、边界情况、响应式契约（subscribe/getState）以及 View/React/Preact
-适配（useStoreSignal、useStore 返回完整 store）均有覆盖。StoreBuiltIn 与
-DefineStoreReturnType 支持简洁的 store 类型书写。可用于生产环境。
+@dreamer/store 2.0.0 在 Deno、Bun、Node 上通过 56 个用例（Deno 连清理共 62）。
+defineStore（元组与单对象）、persist、注册表，以及 View、React、Preact
+适配均有覆盖。`src/mod.ts`、`src/view.ts`、`src/react.ts`、`src/preact.ts`
+的行、分支、函数覆盖率都是 100%。可用于生产环境。
 
-**总测试数**：31（mod 17 + view 5 + react 5 + preact 4；Bun 按文件集计为 28）。
+**用例总数**：56（mod 31 + view 10 + react 7 + preact 5 + infer 2 + dom 1）。
